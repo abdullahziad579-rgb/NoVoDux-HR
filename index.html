@@ -192,6 +192,16 @@ th.sortable{padding:0}
   table{font-size:11px}
   @page{size:A4 landscape;margin:10mm}
 }
+.bell{position:relative;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,.16);color:#fff}
+.bell svg{width:20px;height:20px}
+.bell .badge{position:absolute;top:-4px;inset-inline-end:-6px;font-size:11px;padding:0 6px;min-width:18px}
+.msg{background:var(--surface2);border-radius:12px;padding:10px 14px;max-width:85%}
+.msg.me{align-self:flex-end;background:var(--accent-soft);border:1px solid var(--accent-soft-bd)}
+.msg-h{display:flex;gap:10px;justify-content:space-between;margin-bottom:4px;font-size:13px}
+.inq-card.unread{border-inline-start:4px solid #e0245e}
+.dev-box{border:1px solid var(--row);border-radius:12px;padding:12px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
+tr.daycard td{background:var(--surface2)!important}
+.mini.pos .mini-v{color:var(--ok-ink)}
 </style>
 </head>
 <body class="theme-light">
@@ -391,7 +401,7 @@ async function render() {
   const [ok] = await Promise.all([refreshProfile(), loadCal(), loadWindows()]);
   if (seq !== S.renderSeq || !S.session || !S.profile) return;
   if (!ok) { mount(viewLogin(t('noProfile'))); return; }
-  const views = { home: viewHome, employees: viewEmployees, employee: viewEmployee, import: viewImport, users: viewUsers, settings: viewSettings, account: viewAccount, register: viewRegister, events: viewEvents, schedule: viewSchedule, reports: viewReports, audit: viewAudit, plan: viewPlan, report: viewReport, event: viewEvent, perms: viewPerms };
+  const views = { home: viewHome, employees: viewEmployees, employee: viewEmployee, import: viewImport, users: viewUsers, settings: viewSettings, account: viewAccount, register: viewRegister, events: viewEvents, schedule: viewSchedule, reports: viewReports, audit: viewAudit, plan: viewPlan, report: viewReport, event: viewEvent, perms: viewPerms, attendance: viewAttendance, fp: viewFp, persons: viewPersons, inquiries: viewInquiries, inquiry: viewInquiry };
   try {
     if (can('approve_events')) { const c = await sb.from('events').select('id', { count: 'exact', head: true }).eq('status', 'pending'); S.pendingCount = c.count || 0; }
     else if (canEvents()) {
@@ -402,6 +412,7 @@ async function render() {
       S.pendingCount = (c1.count || 0) + (c2.count || 0);
     } else S.pendingCount = 0;
   } catch (e) { S.pendingCount = 0; }
+  try { S.inqUnread = await q(sb.rpc('inquiry_unread')); } catch (e) { S.inqUnread = 0; }
   if (seq !== S.renderSeq || !S.profile) return;
   let fn = views[S.route] || viewHome;
   if (!isAdmin() && ['import', 'users', 'settings', 'audit', 'perms'].includes(S.route)) fn = viewHome;
@@ -1129,7 +1140,10 @@ async function viewEmployee() {
               h('td', null, r.suggested != null ? Number(r.suggested) + ' ' + unitName(r.unit) : '—'), h('td', null, r.final != null && r.status === 'approved' ? Number(r.final) + ' ' + unitName(r.unit) : '—'), h('td', null, statusChip(r.status))))))) : h('div', { class: 'muted' }, t('emptyMonth')));
       } catch (ex) { monthBox.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)); }
     };
+    const attHolder = h('div');
     monthInp.addEventListener('change', loadMonth); loadMonth();
+    monthInp.addEventListener('change', () => { if (can('view_attendance')) attHolder.replaceChildren(empAttCard(e)); });
+    if (can('view_attendance') && !isNew) attHolder.replaceChildren(empAttCard(e));
     const exportMonth = () => {
       const m = monthInp.value;
       const rows = [
@@ -1149,6 +1163,7 @@ async function viewEmployee() {
         kv(t('fPhone'), e.phone), kv(t('fNid'), e.national_id), kv(t('fBirth'), e.birth_date ? fmtDate(e.birth_date) : '—'), kv(t('fFinger'), e.fingerprint_code),
         can('view_salary') ? kv(t('fSalary'), salaryRow ? Number(salaryRow.salary).toLocaleString('en-US') : '—') : null, kv(t('fAddr'), e.address), kv(t('fNotes'), e.notes))),
       can('view_leave') ? balanceCard(id) : null,
+      attHolder,
       h('div', { class: 'card' }, h('div', { class: 'between', style: 'margin-bottom:12px' }, h('h2', { style: 'margin:0' }, t('empMonths')), h('div', { class: 'row' }, monthInp, rangeEl, h('button', { class: 'btn2 sm', type: 'button', onClick: exportMonth }, t('exportMonth')))), monthBox),
       statusCard(), transferCard());
   }
@@ -1496,10 +1511,10 @@ async function reportSummary(mKey) {
 }
 
 /* ---------- سجل التعديلات ---------- */
-const TBL = { ar: { events: 'الأحداث', employees: 'الموظفون', employee_salary: 'الرواتب', profiles: 'المستخدمون', branches: 'الفروع', departments: 'الأقسام', event_types: 'أنواع الأحداث', event_details: 'التفاصيل', periods: 'فترات التسجيل', settings: 'الإعدادات', schedules: 'خطة الأسبوع', shift_templates: 'الورديات', holidays: 'العطلات', employment_periods: 'فترات العمل', employee_transfers: 'التنقلات', employee_branches: 'الفروع الإضافية', leave_entitlements: 'أرصدة الإجازات' } };
+const TBL = { ar: { events: 'الأحداث', employees: 'الموظفون', employee_salary: 'الرواتب', profiles: 'المستخدمون', branches: 'الفروع', departments: 'الأقسام', event_types: 'أنواع الأحداث', event_details: 'التفاصيل', periods: 'فترات التسجيل', settings: 'الإعدادات', schedules: 'خطة الأسبوع', shift_templates: 'الورديات', holidays: 'العطلات', employment_periods: 'فترات العمل', employee_transfers: 'التنقلات', employee_branches: 'الفروع الإضافية', leave_entitlements: 'أرصدة الإجازات', fp_devices: 'أجهزة البصمة', fp_clock_fix: 'تعديل ساعة الجهاز', ext_persons: 'غير الموظفين', fp_links: 'ربط الأكواد', fp_batches: 'رفع البصمة', punches: 'البصمات' } };
 /* ---------- إضافات الإعدادات ---------- */
 async function settingsExtras(wrap) {
-  wrap.append(cycleSettingsCard(), await windowsCard());
+  wrap.append(cycleSettingsCard(), await windowsCard(), await devicesCard());
   const [shifts, holidays] = await Promise.all([q(sb.from('shift_templates').select('*').order('sort')), q(sb.from('holidays').select('*').order('day'))]);
   const run = async (p) => { try { await q(p); toast(t('saved')); render(); } catch (ex) { fail(ex); } };
   const sAr = inp({ type: 'text' }), sEn = inp({ type: 'text', dir: 'ltr' }), sA = inp({ type: 'time', value: '09:00' }), sB = inp({ type: 'time', value: '17:00' });
@@ -2058,6 +2073,11 @@ async function viewEvent() {
   }
   if (isAdmin() && r.status === 'approved') actions.push(h('button', { class: 'btn2 sm', type: 'button', onClick: () => { const v = prompt(t('editFinalAsk'), r.final); if (v === null || v.trim() === '' || isNaN(Number(v))) return; act({ final: Number(v) }, t('saved')); } }, t('editFinal')));
   if (open && (isAdmin() || can('edit_events'))) actions.push(link('#register/' + id, { class: 'btn2 sm' }, t('editBtn')));
+  const inqHolder = h('div', { class: 'no-print', style: 'display:flex;flex-direction:column;gap:8px' });
+  if (isAdmin() || can('approve_events')) q(sb.from('inquiries').select('id,status,created_at').eq('event_id', id).order('id')).then((list) => {
+    inqHolder.replaceChildren(list.length ? h('div', { class: 'row' }, list.map((x) => link('#inquiry/' + x.id, { class: 'pill' }, t('iAsk') + ' #' + x.id + ' · ' + (x.status === 'open' ? t('iOpen') : t('iClosed'))))) : '',
+      h('div', null, h('button', { class: 'btn2 sm', type: 'button', onClick: (ev) => ev.currentTarget.replaceWith(inquiryForm({ kind: 'event', event_id: id })) }, t('iNew'))));
+  }).catch(() => {});
   if (can('delete_events')) actions.push(h('button', { class: 'btnd sm', type: 'button', onClick: async () => { if (!confirm(t('confirmDelEv'))) return; try { await q(sb.from('events').delete().eq('id', id)); toast(t('delOk')); go('events'); } catch (ex) { fail(ex); } } }, t('delBtn')));
   return h('div', { style: 'display:flex;flex-direction:column;gap:16px;max-width:1000px' },
     h('div', { class: 'no-print' }, link('#events', null, '← ' + t('evBack'))),
@@ -2069,7 +2089,8 @@ async function viewEvent() {
     h('div', { class: 'card' }, h('div', { class: 'between', style: 'margin-bottom:10px' }, h('h2', { style: 'margin:0' }, t('evDecision')), h('div', { class: 'big-sign' }, r.status === 'approved' ? signed(r.category, r.final, r.unit) : r.status === 'rejected' ? chip(t('fsRejected'), 'err') : signed(r.category, r.suggested, r.unit))),
       h('div', { class: 'kvgrid' }, kv(t('cSug'), signed(r.category, r.suggested, r.unit)), kv(t('cFinal'), r.status === 'approved' ? signed(r.category, r.final, r.unit) : '—'), kv(t('cStatus'), statusChip(r.status)),
         r.review_note ? kv(r.status === 'rejected' ? t('reasonP') : t('noteP'), r.review_note) : null),
-      actions.length ? h('div', { class: 'no-print row', style: 'gap:10px;margin-top:12px;border-top:1px solid var(--row);padding-top:12px;align-items:center' }, actions) : null),
+      actions.length ? h('div', { class: 'no-print row', style: 'gap:10px;margin-top:12px;border-top:1px solid var(--row);padding-top:12px;align-items:center' }, actions) : null,
+      h('div', { style: 'margin-top:12px' }, inqHolder)),
     h('div', { class: 'card' }, h('h2', null, t('evDetail')), h('div', { class: 'kvgrid' },
       kv(t('fEmployee'), link('#employee/' + r.employee_id, null, r.employee_name + ' (' + r.employee_code + ')')), kv(t('cBranch'), L() ? r.branch_name_en : r.branch_name), kv(t('fEventType'), typeName), kv(t('fDetail'), detName),
       kv(t('cDate'), r.date_to !== r.date_from ? fmtDate(r.date_from) + ' – ' + fmtDate(r.date_to) : fmtDate(r.date_from)), kv(t('cTime'), r.time_from ? tm(r.time_from) + ' – ' + tm(r.time_to) : '—'),
@@ -2297,9 +2318,12 @@ function shell(content) {
   if (canSched()) items.push(['schedule', t('nSchedule')]);
   if (can('view_employees')) items.push(['employees', t('nEmployees')]);
   if (can('view_reports')) items.push(['reports', t('nReports')]);
+  if (can('view_attendance')) items.push(['attendance', t('nAtt')]);
+  if (isAdmin()) items.push(['fp', t('nFp')], ['persons', t('nPersons')]);
+  items.push(['inquiries', t('nInq'), S.inqUnread]);
   if (isAdmin()) items.push(['import', t('nImport')], ['users', t('nUsers')], ['perms', t('nPerms')], ['audit', t('nAudit')], ['settings', t('nSettings')]);
   items.push(['account', t('nAccount')]);
-  const sect = { plan: 'schedule', report: 'reports', event: 'events', employee: 'employees' }[S.route] || S.route;
+  const sect = { plan: 'schedule', report: 'reports', event: 'events', employee: 'employees', inquiry: 'inquiries' }[S.route] || S.route;
   const roleTxt = isAdmin() ? t('admin') : t('userCustom') + ' · ' + S.branches.map(bName).join('، ');
   const mini = pref('hr_nav', 'full') === 'mini';
   document.body.classList.toggle('nav-min', mini);
@@ -2308,7 +2332,7 @@ function shell(content) {
       h('div', { class: 'row', style: 'gap:12px;flex-wrap:nowrap;min-width:0' }, h('a', { href: '#home', style: 'display:flex' }, h('img', { src: LOGO, alt: 'NoVoDux Academy', class: 'brand-logo' })),
         h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name' }, 'NoVoDux Academy'), h('div', { class: 'brand-sub' }, t('app') + ' · ' + S.profile.full_name + ' · ' + roleTxt))),
       can('view_employees') ? quickSearch() : null,
-      h('div', { class: 'row' }, chromeButtons(), h('button', { class: 'btn2 sm', type: 'button', onClick: async () => { await sb.auth.signOut(); S.session = null; S.profile = null; S.cache = {}; location.hash = ''; render(); } }, t('logout')))),
+      h('div', { class: 'row' }, h('a', { class: 'bell', href: '#inquiries', title: t('iBell'), 'aria-label': t('iBell') + (S.inqUnread ? ' (' + S.inqUnread + ')' : '') }, ico('bell'), S.inqUnread ? h('span', { class: 'badge' }, S.inqUnread) : null), chromeButtons(), h('button', { class: 'btn2 sm', type: 'button', onClick: async () => { await sb.auth.signOut(); S.session = null; S.profile = null; S.cache = {}; location.hash = ''; render(); } }, t('logout')))),
     h('div', { class: 'layout' },
       h('nav', { class: 'side', 'aria-label': 'menu' },
         h('button', { class: 'nav-toggle', type: 'button', title: mini ? t('navMax') : t('navMin'), 'aria-label': mini ? t('navMax') : t('navMin'), onClick: () => { setPref('hr_nav', mini ? 'full' : 'mini'); render(); } }, ico('menu')),
@@ -2368,7 +2392,7 @@ function xlsxWrite(sheets, fileName) {
         else if (isTot) s.fill = { fgColor: { rgb: 'F0E4F4' } };
         else if (r % 2 === 0) s.fill = { fgColor: { rgb: 'FAF6FC' } };
         const kind = colors && colors[c];
-        if (!isHead && kind && typeof ws[ref].v === 'number' && ws[ref].v) s.font.color = { rgb: kind === 'minus' ? 'B3261E' : '14603A' };
+        if (!isHead && kind && typeof ws[ref].v === 'number' && ws[ref].v) s.font.color = { rgb: kind === 'minus' || (kind === 'sign' && ws[ref].v < 0) ? 'B3261E' : '14603A' };
         if (typeof ws[ref].v === 'number') { s.alignment.horizontal = 'center'; ws[ref].z = '#,##0.##'; }
         ws[ref].s = s;
       }
@@ -2472,6 +2496,590 @@ async function windowsCard() {
 }
 async function loadWindows() { try { S.windows = await q(sb.from('entry_windows').select('*').order('date_from')); } catch (e) { S.windows = S.windows || []; } return S.windows; }
 const dateOpen = (d) => (S.windows || []).some((w) => d >= w.date_from && d <= w.date_to) && !((S.cal && S.cal.periods) || []).some((p) => String(p.month).slice(0, 7) === cycleKey(d) && !p.is_open && p.closed_at);
+
+/* ====================== المرحلة 8: البصمة والحضور والاستفسارات ====================== */
+Object.assign(TX.ar, {
+  nAtt: 'كشف الحضور', nFp: 'رفع البصمة', nPersons: 'حضور غير الموظفين', nInq: 'الاستفسارات', mAttendance: 'الحضور',
+  fpTabUp: 'رفع ملف', fpTabBatches: 'سجل الرفع', fpTabLinks: 'ربط الأكواد', fpNoDev: 'لا توجد أجهزة بصمة. أضفها أولًا من الإعدادات ← أجهزة البصمة.',
+  fpMonth: 'الشهر', fpFrom: 'من يوم', fpTo: 'إلى يوم', fpMode: 'طريقة الحفظ', fpAdd: 'إضافة (تجاهل المكرر)', fpReplace: 'استبدال بصمات الجهاز في هذه الفترة', fpFile: 'ملف البصمة (Excel)',
+  fpSheet: 'الشيت', fpDevice: 'الجهاز', fpRows: 'سطر', fpAnalyze: 'معاينة', fpSave: 'حفظ البصمات', fpBadFile: 'لم أجد عمودي "كود البصمة" و"التاريخ والوقت" في الشيت: ', fpChooseDev: 'اختر الجهاز لكل شيت.',
+  fpRead: 'بصمات مقروءة', fpOut: 'خارج الفترة', fpDup: 'مرفوعة من قبل', fpMatched: 'متطابقة', fpNew: 'ستُحفظ', fpIgnored: 'أكواد متجاهلة', fpUnknown: 'أكواد غير معروفة',
+  fpInclOut: 'احفظ البصمات خارج الفترة أيضًا', fpCode: 'الكود', fpCount: 'عدد البصمات', fpFirst: 'أول بصمة', fpLast: 'آخر بصمة', fpAction: 'الإجراء',
+  fpActEmp: 'ربط بموظف', fpActNewP: 'شخص غير موظف (جديد)', fpActP: 'شخص غير موظف (موجود)', fpActIgn: 'تجاهل الكود', fpPickAct: 'اختر الإجراء…', fpNeedAct: 'حدّد إجراءً لكل كود غير معروف.',
+  fpSaved: 'تم حفظ {n} بصمة.', fpAmb: 'كود البصمة مكرر لأكثر من موظف', fpAuto: 'تطابق تلقائي', fpLinked: 'مربوط',
+  fpBatch: 'الملف', fpWhen: 'وقت الرفع', fpDelBatch: 'مسح هذه الرفعة', fpDelBatchAsk: 'ستُمسح كل البصمات التي جاءت من هذه الرفعة. هل أنت متأكد؟', fpRange: 'مسح بصمات جهاز في فترة', fpRangeGo: 'مسح', fpRangeAsk: 'ستُمسح كل بصمات الجهاز في هذه الفترة. هل أنت متأكد؟', fpDeleted: 'تم مسح {n} بصمة.',
+  fpTarget: 'مربوط بـ', fpIgnoredL: 'متجاهَل', fpNoLinks: 'لا توجد أكواد مربوطة بعد.', fpUnlink: 'إلغاء الربط',
+  pKind: 'النوع', kTrainee: 'متدرب', kVisiting: 'طبيب زائر', kContractor: 'عامل شركة', kDeputy: 'نائب أخصائي', kOther: 'أخرى', pAdd: 'إضافة شخص', pShowAtt: 'عرض الحضور', pConvert: 'تحويل إلى موظف', pConverted: 'تم التحويل إلى موظف ونقل بصماته.',
+  pSub: 'أشخاص لهم بصمة لكنهم ليسوا موظفين. يظهر حضورهم في كشف الحضور فقط، ولا يدخلون في الأحداث أو الأرصدة أو التقارير.', pNone: 'لا يوجد أشخاص بعد.',
+  sDev: 'أجهزة البصمة', sDevNote: 'اكتب اسم الجهاز واختر الفرع المرتبط به. البصمات تُرفع على الجهاز.', sDevName: 'اسم الجهاز', sDevAdd: 'إضافة جهاز', sFix: 'تعديل الساعة', sFixMin: 'الفرق بالدقائق (+ أو −)', sFixAdd: 'إضافة تعديل', sFixNote: 'لو كانت ساعة الجهاز متأخرة أو متقدمة في فترة، يُضاف الفرق للبصمات عند رفعها.',
+  aWho: 'الأشخاص', aEmps: 'الموظفون', aPersons: 'غير الموظفين', aIn: 'الحضور', aOut: 'الانصراف', aWorked: 'الفعلية', aReq: 'المطلوبة', aDiff: 'الفرق', aNotes: 'ملاحظات', aAllSt: 'كل الحالات',
+  stPresent: 'حاضر', stAbsent: 'غياب', stSingle: 'سهو بصمة', stLeave: 'إجازة', stRest: 'راحة', stHoliday: 'عطلة', stRestWork: 'عمل في يوم راحة', aLate: 'تأخير {m} د', aEarly: 'انصراف مبكر {m} د', aNth: 'المرة رقم {n}',
+  aDayCard: 'تفاصيل اليوم', aPunches: 'البصمات', aNoPunch: 'لا توجد بصمات.', aEditT: 'تعديل الوقت', aDelP: 'مسح', aAddP: '+ بصمة يدوية', aNewTime: 'الوقت الجديد (س:د):', aReason: 'السبب:', aManual: 'يدوية', aEdited: 'معدّلة (الأصل {t})',
+  aDayEvents: 'أحداث اليوم', aSummary: 'ملخص', aNoData: 'لا توجد بيانات بهذه الاختيارات.', aFuture: 'حتى اليوم', aAttMonth: 'الحضور في هذا الشهر', aOpenSheet: 'فتح كشف الحضور', aDiffNote: 'الخصم والإضافة تُحسب مع اللوائح في التحديث القادم. الفرق هنا بالساعات فقط.',
+  iAsk: 'استفسار', iNew: 'استفسار جديد', iTo: 'يُرسل إلى', iBody: 'نص الاستفسار', iSend: 'إرسال', iSent: 'تم إرسال الاستفسار.', iNoRec: 'لا يوجد مستخدمون في نطاق هذا الموظف.', iOpen: 'مفتوحة', iClosed: 'مغلقة',
+  iReply: 'اكتب ردك…', iSendReply: 'رد', iClose: 'إغلاق الاستفسار', iReopen: 'إعادة فتح', iOnEvent: 'استفسار على حدث', iOnDay: 'استفسار على يوم حضور', iNone: 'لا توجد استفسارات.', iUnreadT: 'جديد', iBell: 'الاستفسارات الجديدة',
+  iSubject: 'موضوع الاستفسار', iMsgs: 'الرسائل', iBack: 'كل الاستفسارات'
+});
+Object.assign(TX.en, {
+  nAtt: 'Attendance', nFp: 'Fingerprint upload', nPersons: 'Non-employee attendance', nInq: 'Inquiries', mAttendance: 'Attendance',
+  fpTabUp: 'Upload file', fpTabBatches: 'Upload log', fpTabLinks: 'Code links', fpNoDev: 'No fingerprint devices. Add them first in Settings → Fingerprint devices.',
+  fpMonth: 'Month', fpFrom: 'From', fpTo: 'To', fpMode: 'Save mode', fpAdd: 'Add (skip duplicates)', fpReplace: 'Replace this device\'s punches in this period', fpFile: 'Fingerprint file (Excel)',
+  fpSheet: 'Sheet', fpDevice: 'Device', fpRows: 'rows', fpAnalyze: 'Preview', fpSave: 'Save punches', fpBadFile: 'Could not find the code and date-time columns in sheet: ', fpChooseDev: 'Choose a device for each sheet.',
+  fpRead: 'Punches read', fpOut: 'Outside period', fpDup: 'Already uploaded', fpMatched: 'Matched', fpNew: 'Will be saved', fpIgnored: 'Ignored codes', fpUnknown: 'Unknown codes',
+  fpInclOut: 'Also save punches outside the period', fpCode: 'Code', fpCount: 'Punches', fpFirst: 'First', fpLast: 'Last', fpAction: 'Action',
+  fpActEmp: 'Link to employee', fpActNewP: 'Non-employee (new)', fpActP: 'Non-employee (existing)', fpActIgn: 'Ignore code', fpPickAct: 'Choose…', fpNeedAct: 'Choose an action for every unknown code.',
+  fpSaved: '{n} punches saved.', fpAmb: 'Fingerprint code shared by several employees', fpAuto: 'Auto match', fpLinked: 'Linked',
+  fpBatch: 'File', fpWhen: 'Uploaded', fpDelBatch: 'Delete this upload', fpDelBatchAsk: 'All punches from this upload will be deleted. Continue?', fpRange: 'Delete a device\'s punches in a period', fpRangeGo: 'Delete', fpRangeAsk: 'All of this device\'s punches in this period will be deleted. Continue?', fpDeleted: '{n} punches deleted.',
+  fpTarget: 'Linked to', fpIgnoredL: 'Ignored', fpNoLinks: 'No linked codes yet.', fpUnlink: 'Unlink',
+  pKind: 'Type', kTrainee: 'Trainee', kVisiting: 'Visiting doctor', kContractor: 'Contractor', kDeputy: 'Deputy specialist', kOther: 'Other', pAdd: 'Add person', pShowAtt: 'Show attendance', pConvert: 'Convert to employee', pConverted: 'Converted to employee; punches moved.',
+  pSub: 'People who punch but are not employees. They appear in attendance only, not in events, balances or reports.', pNone: 'No people yet.',
+  sDev: 'Fingerprint devices', sDevNote: 'Type the device name and choose its branch. Punches are uploaded per device.', sDevName: 'Device name', sDevAdd: 'Add device', sFix: 'Clock fix', sFixMin: 'Difference in minutes (+/−)', sFixAdd: 'Add fix', sFixNote: 'If the device clock was off for a period, the difference is added to punches on upload.',
+  aWho: 'People', aEmps: 'Employees', aPersons: 'Non-employees', aIn: 'In', aOut: 'Out', aWorked: 'Worked', aReq: 'Required', aDiff: 'Diff', aNotes: 'Notes', aAllSt: 'All statuses',
+  stPresent: 'Present', stAbsent: 'Absent', stSingle: 'Missed punch', stLeave: 'Leave', stRest: 'Rest', stHoliday: 'Holiday', stRestWork: 'Worked on rest day', aLate: 'Late {m} min', aEarly: 'Left early {m} min', aNth: 'Time no. {n}',
+  aDayCard: 'Day details', aPunches: 'Punches', aNoPunch: 'No punches.', aEditT: 'Edit time', aDelP: 'Delete', aAddP: '+ Manual punch', aNewTime: 'New time (hh:mm):', aReason: 'Reason:', aManual: 'Manual', aEdited: 'Edited (original {t})',
+  aDayEvents: 'Events of the day', aSummary: 'Summary', aNoData: 'No data for this selection.', aFuture: 'up to today', aAttMonth: 'Attendance this month', aOpenSheet: 'Open attendance sheet', aDiffNote: 'Deductions and additions come with the policies in the next update. The difference here is in hours only.',
+  iAsk: 'Inquiry', iNew: 'New inquiry', iTo: 'Send to', iBody: 'Inquiry text', iSend: 'Send', iSent: 'Inquiry sent.', iNoRec: 'No users cover this employee.', iOpen: 'Open', iClosed: 'Closed',
+  iReply: 'Write your reply…', iSendReply: 'Reply', iClose: 'Close inquiry', iReopen: 'Reopen', iOnEvent: 'Inquiry on an event', iOnDay: 'Inquiry on an attendance day', iNone: 'No inquiries.', iUnreadT: 'new', iBell: 'New inquiries',
+  iSubject: 'Subject', iMsgs: 'Messages', iBack: 'All inquiries'
+});
+ACL_MAP.view_attendance = ['attendance', 1];
+MODULES.push(['attendance', 'mAttendance', [1]]);
+Object.assign(ROUTE_OK, { attendance: () => can('view_attendance'), fp: () => isAdmin(), persons: () => isAdmin() });
+Object.assign(ICONS, {
+  attendance: '<path d="M12 11c0 3.5-1 6-3 8"/><path d="M8 7a6 6 0 0 1 10 4.5c0 2.5-.4 4.6-1.3 6.5"/><path d="M5.5 9A9 9 0 0 1 21 11c0 1.3-.1 2.5-.3 3.6"/><path d="M12 15c-.3 2-1 3.6-2 5"/>',
+  fp: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 18v2h16v-2"/>', persons: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 12 0v1"/><path d="M19 8v6M16 11h6"/>',
+  inquiries: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'
+});
+const KINDS = [['trainee', 'kTrainee'], ['visiting_doctor', 'kVisiting'], ['contractor', 'kContractor'], ['deputy_specialist', 'kDeputy'], ['other', 'kOther']];
+const kindName = (k) => t((KINDS.find((x) => x[0] === k) || KINDS[4])[1]);
+const pad = (n) => String(n).padStart(2, '0');
+const hm = (mins) => { if (mins == null || isNaN(mins)) return '—'; const s = mins < 0 ? '−' : ''; const a = Math.abs(Math.round(mins)); return s + Math.floor(a / 60) + ':' + pad(a % 60); };
+const tsDay = (ts) => String(ts).slice(0, 10);
+const tsTime = (ts) => String(ts).slice(11, 16);
+const toMin = (hhmm) => { const [a, b] = String(hhmm).slice(0, 5).split(':').map(Number); return a * 60 + b; };
+
+/* ---------- قراءة ملف البصمة ---------- */
+function fmtTs(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+function cellToTs(v, timeV) {
+  if (v == null || v === '') return null;
+  let base = null;
+  if (v instanceof Date && !isNaN(v)) base = new Date(Math.round(v.getTime() / 1000) * 1000);
+  else if (typeof v === 'number') { const p = XLSX.SSF.parse_date_code(v); if (p) base = new Date(p.y, p.m - 1, p.d, p.H, p.M, Math.round(p.S)); }
+  else {
+    const s = String(v).trim().replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+    let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM|ص|م)?)?$/i);
+    if (m) { let H = Number(m[4] || 0); const ap = (m[7] || '').toUpperCase(); if ((ap === 'PM' || ap === 'م') && H < 12) H += 12; if ((ap === 'AM' || ap === 'ص') && H === 12) H = 0; base = new Date(+m[3], +m[2] - 1, +m[1], H, +(m[5] || 0), +(m[6] || 0)); }
+    m = !base && s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) base = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+  }
+  if (!base || isNaN(base)) return null;
+  if (timeV != null && timeV !== '') {
+    let H = 0, M = 0, Sx = 0;
+    if (timeV instanceof Date) { H = timeV.getHours(); M = timeV.getMinutes(); Sx = timeV.getSeconds(); }
+    else if (typeof timeV === 'number') { const tot = Math.round((timeV % 1) * 86400); H = Math.floor(tot / 3600); M = Math.floor((tot % 3600) / 60); Sx = tot % 60; }
+    else { const mm = String(timeV).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM|ص|م)?/i); if (mm) { H = +mm[1]; M = +mm[2]; Sx = +(mm[3] || 0); const ap = (mm[4] || '').toUpperCase(); if ((ap === 'PM' || ap === 'م') && H < 12) H += 12; if ((ap === 'AM' || ap === 'ص') && H === 12) H = 0; } }
+    base = new Date(base.getFullYear(), base.getMonth(), base.getDate(), H, M, Sx);
+  }
+  return fmtTs(base);
+}
+function parseFpSheet(ws) {
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+  for (let hr = 0; hr < Math.min(6, rows.length); hr++) {
+    const head = rows[hr].map((x) => String(x).trim().toLowerCase());
+    const ci = head.findIndex((x) => x.includes('كود') || x === 'code' || x.includes('ac-no') || x.includes('user id') || x === 'id');
+    const both = head.findIndex((x) => (x.includes('التاريخ') && x.includes('الوقت')) || x.includes('date') && x.includes('time') || x === 'datetime');
+    const di = both >= 0 ? both : head.findIndex((x) => x.includes('التاريخ') || x === 'date');
+    const ti = both >= 0 ? -1 : head.findIndex((x) => x.includes('الوقت') || x === 'time');
+    if (ci >= 0 && di >= 0) {
+      const out = []; let bad = 0;
+      for (const r of rows.slice(hr + 1)) {
+        const code = String(r[ci] ?? '').trim(); if (!code && (r[di] === '' || r[di] == null)) continue;
+        const ts = cellToTs(r[di], ti >= 0 ? r[ti] : null);
+        if (!code || !ts) { bad++; continue; }
+        out.push({ code: code.replace(/\.0+$/, ''), ts });
+      }
+      return { rows: out, bad };
+    }
+  }
+  return null;
+}
+const shiftTs = (ts, mins) => { if (!mins) return ts; const d = new Date(ts.replace(' ', 'T')); d.setMinutes(d.getMinutes() + mins); return fmtTs(d); };
+
+/* ---------- صفحة رفع البصمة ---------- */
+async function viewFp() {
+  const tab = S.cache.fpTab || 'up';
+  const tabs = h('div', { class: 'pills' }, [['up', t('fpTabUp')], ['batches', t('fpTabBatches')], ['links', t('fpTabLinks')]].map(([v, l]) =>
+    h('button', { type: 'button', class: 'pill' + (tab === v ? ' on' : ''), onClick: () => { S.cache.fpTab = v; render(); } }, l)));
+  const devices = await q(sb.from('fp_devices').select('*').order('name'));
+  const head = h('div', null, h('h1', null, t('nFp')));
+  if (!devices.length) return h('div', { style: 'display:flex;flex-direction:column;gap:14px' }, head, h('div', { class: 'box warn' }, t('fpNoDev')), link('#settings', { class: 'btn2', style: 'align-self:flex-start' }, t('nSettings')));
+  const devName = (id) => (devices.find((d) => d.id === Number(id)) || {}).name || '#' + id;
+  const body = tab === 'batches' ? await fpBatches(devices, devName) : tab === 'links' ? await fpLinks(devices, devName) : await fpUpload(devices, devName);
+  return h('div', { style: 'display:flex;flex-direction:column;gap:14px' }, head, tabs, body);
+}
+async function fpUpload(devices, devName) {
+  const st = S.cache.fpUp || (S.cache.fpUp = { month: cycleKey(today()), from: '', to: '', mode: 'add', sheets: [], fileName: '', incl: false });
+  if (!st.from) { const b = bounds(st.month); st.from = b.s; st.to = b.e; }
+  const [emps, persons] = await Promise.all([q(sb.from('employees').select('id,code,full_name,fingerprint_code,primary_branch_id,status').order('code')), q(sb.from('ext_persons').select('*').order('full_name'))]);
+  const mI = inp({ type: 'month', value: st.month, 'aria-label': t('fpMonth') }), fI = inp({ type: 'date', value: st.from }), tI = inp({ type: 'date', value: st.to });
+  mI.addEventListener('change', () => { st.month = mI.value; const b = bounds(st.month); st.from = fI.value = b.s; st.to = tI.value = b.e; });
+  fI.addEventListener('change', () => { st.from = fI.value; }); tI.addEventListener('change', () => { st.to = tI.value; });
+  const modeSel = sel([['add', t('fpAdd')], ['replace', t('fpReplace')]], st.mode, { 'aria-label': t('fpMode'), onChange: (e) => { st.mode = e.target.value; } });
+  const sheetBox = h('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+  const preview = h('div', { style: 'display:flex;flex-direction:column;gap:12px' });
+  const drawSheets = () => sheetBox.replaceChildren(...st.sheets.map((sh) => {
+    const dS = sel([['', '—'], ...devices.filter((d) => d.is_active).map((d) => [d.id, d.name])], sh.device || '', { 'aria-label': t('fpDevice'), onChange: (e) => { sh.device = e.target.value; setPref('fp_sheet_' + sh.name, sh.device); } });
+    return h('div', { class: 'row card', style: 'padding:10px 14px' }, h('b', null, t('fpSheet') + ': ' + sh.name), h('span', { class: 'muted' }, sh.rows.length + ' ' + t('fpRows') + (sh.bad ? ' · ✕ ' + sh.bad : '')), h('div', { style: 'min-width:220px' }, dS));
+  }));
+  const fileInp = h('input', { type: 'file', accept: '.xlsx,.xls,.csv', class: 'inp', onChange: async (ev) => {
+    const file = ev.target.files[0]; if (!file) return;
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+      st.fileName = file.name; st.sheets = []; const errs = [];
+      wb.SheetNames.forEach((n) => {
+        const r = parseFpSheet(wb.Sheets[n]); if (!r) { errs.push(n); return; }
+        if (!r.rows.length) return;
+        const guess = getPref('fp_sheet_' + n) || (devices.find((d) => d.name.trim() === n.trim() || bName(S.branches.find((b) => b.id === d.branch_id)) === n.trim()) || {}).id || (devices.length === 1 ? devices[0].id : '');
+        st.sheets.push({ name: n, rows: r.rows, bad: r.bad, device: guess ? String(guess) : '' });
+      });
+      if (errs.length) toast(t('fpBadFile') + errs.join('، '), 'warn');
+      drawSheets(); preview.replaceChildren();
+    } catch (ex) { fail(ex); }
+  } });
+  drawSheets();
+  let plan = null;
+  const analyze = async (btn) => {
+    if (!st.sheets.length) { toast(t('fpFile'), 'err'); return; }
+    if (st.sheets.some((s2) => !s2.device)) { toast(t('fpChooseDev'), 'err'); return; }
+    if (!st.from || !st.to || st.to < st.from) { toast(t('wDates'), 'err'); return; }
+    btn.disabled = true; preview.replaceChildren(h('div', { class: 'muted' }, t('loading')));
+    try {
+      const devIds = [...new Set(st.sheets.map((s2) => Number(s2.device)))];
+      const [links, fixes] = await Promise.all([q(sb.from('fp_links').select('*').in('device_id', devIds)), q(sb.from('fp_clock_fix').select('*').in('device_id', devIds))]);
+      const fpMap = new Map(); emps.forEach((e) => { if (e.fingerprint_code) { const k = String(e.fingerprint_code).trim(); fpMap.set(k, fpMap.has(k) ? 'amb' : e); } });
+      plan = { sheets: [], unknown: new Map(), auto: [] };
+      for (const sh of st.sheets) {
+        const dev = Number(sh.device);
+        const existing = new Set((await fetchAll(() => sb.from('punches').select('code,src_ts').eq('device_id', dev).gte('ts', st.from).lt('ts', addDays(st.to, 1)))).map((x) => x.code + '|' + String(x.src_ts).replace('T', ' ').slice(0, 19)));
+        const lk = new Map(links.filter((l) => l.device_id === dev).map((l) => [l.code, l]));
+        const c = { read: sh.rows.length, out: 0, dup: 0, ign: 0, save: [], matched: 0 };
+        for (const r of sh.rows) {
+          const fix = fixes.find((x) => x.device_id === dev && tsDay(r.ts) >= x.date_from && tsDay(r.ts) <= x.date_to);
+          const ts = shiftTs(r.ts, fix ? fix.minutes : 0);
+          const inRange = tsDay(ts) >= st.from && tsDay(ts) <= st.to;
+          if (!inRange && !st.incl) { c.out++; continue; }
+          if (st.mode === 'add' && existing.has(r.code + '|' + r.ts)) { c.dup++; continue; }
+          const l = lk.get(r.code);
+          if (l && l.ignored) { c.ign++; continue; }
+          if (!l) {
+            const f = fpMap.get(r.code);
+            if (f && f !== 'amb') { if (!plan.auto.some((a) => a.device === dev && a.code === r.code)) plan.auto.push({ device: dev, code: r.code, employee_id: f.id }); }
+            else {
+              const key = dev + '|' + r.code; const u = plan.unknown.get(key) || { device: dev, code: r.code, n: 0, first: ts, last: ts, amb: f === 'amb', act: S.cache.fpAct && S.cache.fpAct[key] || {} };
+              u.n++; if (ts < u.first) u.first = ts; if (ts > u.last) u.last = ts; plan.unknown.set(key, u);
+            }
+          }
+          if (l || fpMap.get(r.code) && fpMap.get(r.code) !== 'amb') c.matched++;
+          c.save.push({ device_id: dev, code: r.code, src_ts: r.ts, ts });
+        }
+        plan.sheets.push(Object.assign({ name: sh.name, device: dev }, c));
+      }
+      drawPreview();
+    } catch (ex) { preview.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)); }
+    btn.disabled = false;
+  };
+  const drawPreview = () => {
+    const tot = (k) => plan.sheets.reduce((s2, x) => s2 + (Array.isArray(x[k]) ? x[k].length : x[k]), 0);
+    const chips = h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fit,minmax(140px,1fr))' },
+      [['fpRead', 'read'], ['fpOut', 'out'], ['fpDup', 'dup'], ['fpIgnored', 'ign'], ['fpMatched', 'matched'], ['fpNew', 'save']].map(([k, f]) => h('div', { class: 'mini' + (f === 'save' ? ' pos' : '') }, h('div', { class: 'muted' }, t(k)), h('div', { class: 'mini-v' }, tot(f)))));
+    const S2 = S.cache.fpAct || (S.cache.fpAct = {});
+    const unk = [...plan.unknown.values()];
+    const rows = unk.map((u) => {
+      const key = u.device + '|' + u.code; const a = S2[key] || (S2[key] = {});
+      const actSel = sel([['', t('fpPickAct')], ['emp', t('fpActEmp')], ['newp', t('fpActNewP')], ['person', t('fpActP')], ['ignore', t('fpActIgn')]], a.act || '', { 'aria-label': t('fpAction') });
+      const extra = h('div');
+      const devBranch = (devices.find((d) => d.id === u.device) || {}).branch_id;
+      const drawExtra = () => {
+        if (a.act === 'emp') { const eS = sel([['', '—'], ...emps.filter((e) => e.status === 'active').map((e) => [e.id, e.code + ' - ' + e.full_name])], a.emp || '', { 'aria-label': t('fEmployee'), onChange: (e) => { a.emp = e.target.value; } }); extra.replaceChildren(searchable(eS)); }
+        else if (a.act === 'newp') {
+          const nI = inp({ type: 'text', value: a.name || '', placeholder: t('cName'), 'aria-label': t('cName'), onInput: (e) => { a.name = e.target.value; } });
+          const kS = sel(KINDS.map(([k, l]) => [k, t(l)]), a.kind || 'other', { 'aria-label': t('pKind'), onChange: (e) => { a.kind = e.target.value; } }); a.kind = a.kind || 'other'; a.branch = a.branch || devBranch;
+          extra.replaceChildren(h('div', { class: 'row', style: 'flex-wrap:nowrap' }, nI, kS));
+        } else if (a.act === 'person') { const pS = sel([['', '—'], ...persons.map((p) => [p.id, p.full_name])], a.person || '', { 'aria-label': t('nPersons'), onChange: (e) => { a.person = e.target.value; } }); extra.replaceChildren(searchable(pS)); }
+        else extra.replaceChildren();
+      };
+      actSel.addEventListener('change', () => { a.act = actSel.value; drawExtra(); }); drawExtra();
+      return h('tr', null, h('td', null, devName(u.device)), h('td', { style: 'font-weight:700' }, u.code, u.amb ? h('div', { class: 'cnote' }, t('fpAmb')) : null), h('td', { class: 'num' }, u.n),
+        h('td', { dir: 'ltr' }, fmtDate(tsDay(u.first))), h('td', { dir: 'ltr' }, fmtDate(tsDay(u.last))), h('td', { style: 'min-width:220px' }, actSel), h('td', { style: 'min-width:260px' }, extra));
+    });
+    const saveBtn = h('button', { class: 'btn', type: 'button', onClick: (e) => save(e.currentTarget) }, t('fpSave'));
+    preview.replaceChildren(chips,
+      h('div', { class: 'card scroll', style: 'padding:0' }, h('table', null, h('thead', null, h('tr', null, h('th', null, t('fpSheet')), h('th', null, t('fpDevice')), h('th', null, t('fpRead')), h('th', null, t('fpOut')), h('th', null, t('fpDup')), h('th', null, t('fpNew')))),
+        h('tbody', null, plan.sheets.map((x) => h('tr', null, h('td', null, x.name), h('td', null, devName(x.device)), h('td', { class: 'num' }, x.read), h('td', { class: 'num' }, x.out), h('td', { class: 'num' }, x.dup), h('td', { class: 'num', style: 'font-weight:800' }, x.save.length)))))),
+      unk.length ? h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('h2', { style: 'margin:0' }, t('fpUnknown') + ' (' + unk.length + ')'),
+        h('div', { class: 'scroll' }, h('table', { style: 'min-width:980px' }, h('thead', null, h('tr', null, h('th', null, t('fpDevice')), h('th', null, t('fpCode')), h('th', null, t('fpCount')), h('th', null, t('fpFirst')), h('th', null, t('fpLast')), h('th', null, t('fpAction')), h('th', null, ''))), h('tbody', null, rows)))) : null,
+      h('div', null, saveBtn));
+  };
+  const save = async (btn) => {
+    const S2 = S.cache.fpAct || {};
+    const unk = [...plan.unknown.values()];
+    for (const u of unk) { const a = S2[u.device + '|' + u.code] || {}; if (!a.act || (a.act === 'emp' && !a.emp) || (a.act === 'newp' && !(a.name || '').trim()) || (a.act === 'person' && !a.person)) { toast(t('fpNeedAct'), 'err'); return; } }
+    btn.disabled = true;
+    try {
+      const linkRows = plan.auto.map((a) => ({ device_id: a.device, code: a.code, employee_id: a.employee_id, person_id: null, ignored: false }));
+      for (const u of unk) {
+        const a = S2[u.device + '|' + u.code];
+        if (a.act === 'newp') { const p = await q(sb.from('ext_persons').insert({ full_name: a.name.trim(), branch_id: a.branch || (devices.find((d) => d.id === u.device) || {}).branch_id, kind: a.kind || 'other' }).select('id').single()); a.act = 'person'; a.person = String(p.id); }
+        linkRows.push({ device_id: u.device, code: u.code, employee_id: a.act === 'emp' ? Number(a.emp) : null, person_id: a.act === 'person' ? Number(a.person) : null, ignored: a.act === 'ignore' });
+      }
+      if (linkRows.length) await q(sb.from('fp_links').upsert(linkRows, { onConflict: 'device_id,code' }));
+      const ignored = new Set(unk.filter((u) => S2[u.device + '|' + u.code].act === 'ignore').map((u) => u.device + '|' + u.code));
+      let total = 0;
+      for (const x of plan.sheets) {
+        const batch = await q(sb.from('fp_batches').insert({ device_id: x.device, file_name: st.fileName, sheet_name: x.name, date_from: st.from, date_to: st.to, mode: st.mode }).select('id').single());
+        if (st.mode === 'replace') await q(sb.rpc('fp_delete_range', { p_device: x.device, p_from: st.from, p_to: st.to }));
+        const rows = x.save.filter((r) => !ignored.has(r.device_id + '|' + r.code)).map((r) => Object.assign({ batch_id: batch.id }, r));
+        let n = 0;
+        for (let i = 0; i < rows.length; i += 500) { const ins = await q(sb.from('punches').upsert(rows.slice(i, i + 500), { onConflict: 'device_id,code,src_ts', ignoreDuplicates: true }).select('id')); n += ins.length; }
+        await q(sb.from('fp_batches').update({ rows_saved: n }).eq('id', batch.id));
+        total += n;
+      }
+      S.cache.fpAct = {}; st.sheets = []; plan = null; toast(t('fpSaved', { n: total })); S.cache.fpTab = 'batches'; render();
+    } catch (ex) { fail(ex); btn.disabled = false; }
+  };
+  return h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
+    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' },
+      h('div', { class: 'grid' }, field(t('fpMonth'), mI), field(t('fpFrom'), fI), field(t('fpTo'), tI), field(t('fpMode'), modeSel)),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.incl, onChange: (e) => { st.incl = e.target.checked; } }), t('fpInclOut')),
+      field(t('fpFile'), fileInp), sheetBox,
+      h('div', null, h('button', { class: 'btn2', type: 'button', onClick: (e) => analyze(e.currentTarget) }, t('fpAnalyze')))),
+    preview);
+}
+async function fpBatches(devices, devName) {
+  const [batches, users] = await Promise.all([q(sb.from('fp_batches').select('*').order('created_at', { ascending: false }).limit(200)), q(sb.rpc('admin_users'))]);
+  const uN = (id) => (users.find((u) => u.id === id) || {}).full_name || '—';
+  const run = async (p, msgFn) => { try { const r = await q(p); toast(msgFn(r)); render(); } catch (ex) { fail(ex); } };
+  const dS = sel(devices.map((d) => [d.id, d.name]), devices[0].id, { 'aria-label': t('fpDevice') }); const fI = inp({ type: 'date', 'aria-label': t('fpFrom') }), tI = inp({ type: 'date', 'aria-label': t('fpTo') });
+  return h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
+    h('div', { class: 'card scroll', style: 'padding:0' }, h('table', { style: 'min-width:900px' }, h('thead', null, h('tr', null, h('th', null, t('fpWhen')), h('th', null, t('fpDevice')), h('th', null, t('fpBatch')), h('th', null, t('fpFrom')), h('th', null, t('fpTo')), h('th', null, t('fpMode')), h('th', null, t('fpNew')), h('th', null, t('auWho')), h('th', null, ''))),
+      h('tbody', null, batches.length ? batches.map((b) => h('tr', null, h('td', { dir: 'ltr', style: 'white-space:nowrap' }, new Date(b.created_at).toLocaleString('en-GB')), h('td', null, devName(b.device_id)), h('td', null, (b.file_name || '—') + (b.sheet_name ? ' / ' + b.sheet_name : '')),
+        h('td', null, fmtDate(b.date_from)), h('td', null, fmtDate(b.date_to)), h('td', null, b.mode === 'replace' ? t('fpReplace') : t('fpAdd')), h('td', { class: 'num' }, b.rows_saved), h('td', null, uN(b.created_by)),
+        h('td', null, h('button', { class: 'btnd sm', type: 'button', onClick: () => { if (confirm(t('fpDelBatchAsk'))) run(sb.from('fp_batches').delete().eq('id', b.id), () => t('delOk')); } }, t('fpDelBatch'))))) : h('tr', null, h('td', { colspan: '9', class: 'muted', style: 'text-align:center;padding:20px' }, t('noRows')))))),
+    h('div', { class: 'card' }, h('h2', null, t('fpRange')), h('div', { class: 'row', style: 'align-items:end' }, h('div', { style: 'min-width:200px' }, field(t('fpDevice'), dS)), h('div', null, field(t('fpFrom'), fI)), h('div', null, field(t('fpTo'), tI)),
+      h('button', { class: 'btnd', type: 'button', onClick: () => { if (!fI.value || !tI.value || tI.value < fI.value) { toast(t('wDates'), 'err'); return; } if (confirm(t('fpRangeAsk'))) run(sb.rpc('fp_delete_range', { p_device: Number(dS.value), p_from: fI.value, p_to: tI.value }), (n) => t('fpDeleted', { n })); } }, t('fpRangeGo')))));
+}
+async function fpLinks(devices, devName) {
+  const [links, emps, persons] = await Promise.all([q(sb.from('fp_links').select('*').order('device_id').order('code')), q(sb.from('employees').select('id,code,full_name').order('code')), q(sb.from('ext_persons').select('id,full_name').order('full_name'))]);
+  const f = S.cache.lnf || (S.cache.lnf = { dev: '', text: '', page: 0 });
+  const box = h('div');
+  const target = (l) => l.ignored ? chip(t('fpIgnoredL'), 'off') : l.employee_id ? (emps.find((e) => e.id === l.employee_id) || {}).full_name : '👤 ' + ((persons.find((p) => p.id === l.person_id) || {}).full_name || '');
+  const draw = () => {
+    const txt = f.text.trim();
+    const rows = links.filter((l) => (!f.dev || String(l.device_id) === f.dev) && (!txt || l.code.includes(txt) || String(target(l).textContent || target(l)).includes(txt)));
+    const page = rows.slice(f.page * PAGE, f.page * PAGE + PAGE);
+    box.replaceChildren(rows.length ? h('div', { class: 'card scroll', style: 'padding:0' }, h('table', null, h('thead', null, h('tr', null, h('th', null, t('fpDevice')), h('th', null, t('fpCode')), h('th', null, t('fpTarget')), h('th', null, ''))),
+      h('tbody', null, page.map((l) => {
+        const opts = [['ign', t('fpIgnoredL')], ...emps.map((e) => ['e' + e.id, e.code + ' - ' + e.full_name]), ...persons.map((p) => ['p' + p.id, '👤 ' + p.full_name])];
+        const cur = l.ignored ? 'ign' : l.employee_id ? 'e' + l.employee_id : 'p' + l.person_id;
+        const s2 = sel(opts, cur, { 'aria-label': t('fpTarget'), onChange: async (e) => { const v = e.target.value; try { await q(sb.from('fp_links').update({ employee_id: v[0] === 'e' ? Number(v.slice(1)) : null, person_id: v[0] === 'p' ? Number(v.slice(1)) : null, ignored: v === 'ign', updated_at: new Date().toISOString() }).eq('device_id', l.device_id).eq('code', l.code)); toast(t('saved')); } catch (ex) { fail(ex); } } });
+        return h('tr', null, h('td', null, devName(l.device_id)), h('td', { style: 'font-weight:700' }, l.code), h('td', { style: 'min-width:300px' }, searchable(s2)),
+          h('td', null, h('button', { class: 'btnd sm', type: 'button', onClick: async () => { if (!confirm(t('confirmDel'))) return; try { await q(sb.from('fp_links').delete().eq('device_id', l.device_id).eq('code', l.code)); toast(t('delOk')); render(); } catch (ex) { fail(ex); } } }, t('fpUnlink'))));
+      }))), pager(rows.length, f.page, (p) => { f.page = p; draw(); })) : h('div', { class: 'card muted' }, t('fpNoLinks')));
+  };
+  draw();
+  return h('div', { style: 'display:flex;flex-direction:column;gap:12px' },
+    h('div', { class: 'row' }, h('div', { style: 'min-width:200px' }, sel([['', t('allBranches')], ...devices.map((d) => [d.id, d.name])], f.dev, { 'aria-label': t('fpDevice'), onChange: (e) => { f.dev = e.target.value; f.page = 0; draw(); } })),
+      h('div', { style: 'flex:1 1 220px' }, inp({ type: 'search', value: f.text, placeholder: t('srch'), 'aria-label': t('srch'), onInput: (e) => { f.text = e.target.value; f.page = 0; draw(); } }))), box);
+}
+const getPref = (k) => pref(k, '');
+
+/* ---------- حضور غير الموظفين ---------- */
+async function viewPersons() {
+  const [persons, emps] = await Promise.all([q(sb.from('ext_persons').select('*').order('full_name')), q(sb.from('employees').select('id,code,full_name').order('code'))]);
+  const run = async (p, msg) => { try { await q(p); toast(msg || t('saved')); render(); } catch (ex) { fail(ex); } };
+  const nI = inp({ type: 'text', 'aria-label': t('cName') }), bS = sel(S.branches.map((b) => [b.id, bName(b)]), (S.branches[0] || {}).id, { 'aria-label': t('cBranch') }), kS = sel(KINDS.map(([k, l]) => [k, t(l)]), 'trainee', { 'aria-label': t('pKind') }), oI = inp({ type: 'text', 'aria-label': t('cNotes') });
+  const rows = persons.map((p) => {
+    const a = inp({ value: p.full_name, 'aria-label': t('cName') }), b = sel(S.branches.map((x) => [x.id, bName(x)]), p.branch_id, { 'aria-label': t('cBranch') }), k = sel(KINDS.map(([kk, l]) => [kk, t(l)]), p.kind, { 'aria-label': t('pKind') }), n = inp({ value: p.notes || '', 'aria-label': t('cNotes') });
+    const eS = sel([['', '—'], ...emps.map((e) => [e.id, e.code + ' - ' + e.full_name])], '', { 'aria-label': t('pConvert') });
+    const convert = async () => {
+      if (!eS.value) return;
+      try {
+        const lks = await q(sb.from('fp_links').select('device_id,code').eq('person_id', p.id));
+        for (const l of lks) await q(sb.from('fp_links').update({ employee_id: Number(eS.value), person_id: null }).eq('device_id', l.device_id).eq('code', l.code));
+        await q(sb.from('ext_persons').update({ employee_id: Number(eS.value), is_active: false }).eq('id', p.id)); toast(t('pConverted')); render();
+      } catch (ex) { fail(ex); }
+    };
+    return h('tr', null, h('td', null, a), h('td', null, b), h('td', null, k), h('td', null, n), h('td', null, p.is_active ? chip(t('uActive'), 'on') : chip(p.employee_id ? t('stTerm') : t('uOff'), 'off')),
+      h('td', null, h('div', { class: 'row', style: 'flex-wrap:nowrap' },
+        h('button', { class: 'btn2 sm', type: 'button', onClick: () => run(sb.from('ext_persons').update({ full_name: a.value.trim(), branch_id: Number(b.value), kind: k.value, notes: nn(n.value.trim()) }).eq('id', p.id)) }, t('save')),
+        h('button', { class: 'btn2 sm', type: 'button', onClick: () => { S.cache.att = Object.assign(S.cache.att || {}, { who: 'persons', branch: String(p.branch_id), emp: 'p' + p.id, page: 0 }); go('attendance'); } }, t('pShowAtt')))),
+      h('td', { style: 'min-width:260px' }, p.employee_id ? null : h('div', { class: 'row', style: 'flex-wrap:nowrap' }, searchable(eS), h('button', { class: 'btn2 sm', type: 'button', onClick: convert }, t('pConvert')))));
+  });
+  return h('div', { style: 'display:flex;flex-direction:column;gap:14px' }, h('div', null, h('h1', null, t('nPersons')), h('div', { class: 'muted', style: 'margin-top:4px' }, t('pSub'))),
+    h('div', { class: 'card' }, h('h2', null, t('pAdd')), h('div', { class: 'row', style: 'align-items:end' }, h('div', { style: 'flex:2 1 200px' }, field(t('cName'), nI)), h('div', { style: 'flex:1 1 160px' }, field(t('cBranch'), bS)), h('div', { style: 'flex:1 1 160px' }, field(t('pKind'), kS)), h('div', { style: 'flex:2 1 200px' }, field(t('cNotes'), oI)),
+      h('button', { class: 'btn', type: 'button', onClick: () => { if (!nI.value.trim()) { toast(t('fieldsMissing'), 'err'); return; } run(sb.from('ext_persons').insert({ full_name: nI.value.trim(), branch_id: Number(bS.value), kind: kS.value, notes: nn(oI.value.trim()) })); } }, t('pAdd')))),
+    persons.length ? h('div', { class: 'card scroll', style: 'padding:0' }, h('table', { style: 'min-width:1100px' }, h('thead', null, h('tr', null, h('th', null, t('cName')), h('th', null, t('cBranch')), h('th', null, t('pKind')), h('th', null, t('cNotes')), h('th', null, t('cStatus')), h('th', null, ''), h('th', null, t('pConvert')))), h('tbody', null, rows))) : h('div', { class: 'card muted' }, t('pNone')));
+}
+
+/* ---------- حساب يوم الحضور ---------- */
+function attRows(ctx, who, ids, from, to) {
+  const out = []; const lastDay = to < today() ? to : today();
+  const singles = new Map();
+  for (const id of ids) {
+    const emp = who === 'emp' ? ctx.emps.get(id) : null, per = who === 'person' ? ctx.persons.get(id) : null;
+    for (let d = from; d <= lastDay; d = addDays(d, 1)) {
+      const ps = (ctx.punches.get(who + id + '|' + d) || []).slice().sort((a, b) => (a.ts < b.ts ? -1 : 1));
+      const row = { who, id, d, name: emp ? emp.full_name : per.full_name, code: emp ? emp.code : '—', dept: emp && emp.department_id ? ctx.deptN(emp.department_id) : (per ? kindName(per.kind) : '—'), punches: ps, notes: [], events: [] };
+      let reqMin = null, start = null, end = null, off = false;
+      if (emp) {
+        const sc = ctx.sched.get(id + '|' + d);
+        if (sc) { if (sc.is_off) off = true; else { start = tm(sc.start_time); end = tm(sc.end_time); reqMin = Math.round(shiftHours(start, end) * 60); } }
+        else if ((emp.rest_days || []).includes(wday(d))) off = true;
+        else reqMin = Math.round(Number(emp.work_hours || 8) * 60);
+        row.events = (ctx.events.get(id) || []).filter((e) => e.date_from <= d && e.date_to >= d);
+      }
+      const hol = ctx.holidays.get(d);
+      const leave = row.events.find((e) => e.category === 'leave');
+      if (ps.length >= 2) { row.in = tsTime(ps[0].ts); row.out = tsTime(ps[ps.length - 1].ts); row.worked = toMin(row.out) - toMin(row.in) + (row.out < row.in ? 1440 : 0); }
+      else if (ps.length === 1) { const t1 = tsTime(ps[0].ts); if (start && Math.abs(toMin(t1) - toMin(start)) > Math.abs(toMin(t1) - toMin(end))) row.out = t1; else row.in = t1; }
+      if (emp) {
+        if (leave) { row.status = 'leave'; row.req = 0; }
+        else if (hol || off) { row.status = ps.length ? 'restwork' : (hol ? 'holiday' : 'rest'); row.req = 0; if (hol) row.notes.push(nm(hol)); }
+        else if (!ps.length) { row.status = 'absent'; row.req = reqMin; row.diff = -reqMin; }
+        else if (ps.length === 1) { row.status = 'single'; row.req = reqMin; const k = id + '|' + cycleKey(d); singles.set(k, (singles.get(k) || 0) + 1); row.notes.push(t('aNth', { n: singles.get(k) })); }
+        else { row.status = 'present'; row.req = reqMin; row.diff = row.worked - (reqMin || 0);
+          if (start && toMin(row.in) > toMin(start)) row.notes.push(t('aLate', { m: toMin(row.in) - toMin(start) }));
+          if (end && row.out && toMin(row.out) < toMin(end) && toMin(end) > toMin(start)) row.notes.push(t('aEarly', { m: toMin(end) - toMin(row.out) })); }
+        if (row.status === 'restwork' && row.worked) row.diff = row.worked;
+        row.events.filter((e) => e.category !== 'leave').forEach((e) => row.notes.push(L() ? e.event_type_name_en || e.event_type_name : e.event_type_name));
+        if (leave) row.notes.push(L() ? leave.event_type_name_en || leave.event_type_name : leave.event_type_name);
+      } else { row.status = ps.length >= 2 ? 'present' : ps.length === 1 ? 'single' : 'absent'; if (!ps.length) continue; }
+      out.push(row);
+    }
+  }
+  return out;
+}
+const ST_L = { present: 'stPresent', absent: 'stAbsent', single: 'stSingle', leave: 'stLeave', rest: 'stRest', holiday: 'stHoliday', restwork: 'stRestWork' };
+const ST_C = { present: 'on', absent: 'err', single: 'warn', leave: 'off', rest: 'off', holiday: 'off', restwork: 'warn' };
+async function loadAttCtx(branch, from, to, who) {
+  const [empsAll, extras, persons, depts, holidays, devices] = await Promise.all([
+    q(sb.from('employees').select('id,code,full_name,primary_branch_id,department_id,work_hours,rest_days,status').order('code')), q(sb.from('employee_branches').select('employee_id,branch_id')),
+    q(sb.from('ext_persons').select('*').order('full_name')), q(sb.from('departments').select('id,name,name_en')), q(sb.from('holidays').select('*')), q(sb.from('fp_devices').select('id,name'))]);
+  const exSet = new Set(extras.filter((x) => String(x.branch_id) === String(branch)).map((x) => x.employee_id));
+  const emps = empsAll.filter((e) => !branch || String(e.primary_branch_id) === String(branch) || exSet.has(e.id));
+  const pers = persons.filter((p) => !branch || String(p.branch_id) === String(branch));
+  const ids = emps.map((e) => e.id), pids = pers.map((p) => p.id);
+  const chunk = (arr, n) => { const r = []; for (let i = 0; i < arr.length; i += n) r.push(arr.slice(i, i + n)); return r; };
+  let punches = [];
+  if (who !== 'person') for (const c of chunk(ids, 150)) punches = punches.concat(await fetchAll(() => sb.from('punches').select('*').in('employee_id', c).gte('ts', from).lt('ts', addDays(to, 1)).order('ts')));
+  if (who !== 'emp') for (const c of chunk(pids, 150)) punches = punches.concat(await fetchAll(() => sb.from('punches').select('*').in('person_id', c).gte('ts', from).lt('ts', addDays(to, 1)).order('ts')));
+  let sched = [], evs = [];
+  if (who !== 'person' && ids.length) for (const c of chunk(ids, 150)) {
+    sched = sched.concat(await fetchAll(() => sb.from('schedules').select('employee_id,work_date,is_off,start_time,end_time').in('employee_id', c).gte('work_date', from).lte('work_date', to)).catch(() => []));
+    evs = evs.concat(await fetchAll(() => sb.from('v_events').select('id,employee_id,date_from,date_to,category,event_type_name,event_type_name_en,status').in('employee_id', c).eq('status', 'approved').lte('date_from', to).gte('date_to', from)));
+  }
+  const pm = new Map(); punches.forEach((p) => { const k = (p.employee_id ? 'emp' + p.employee_id : 'person' + p.person_id) + '|' + tsDay(p.ts); if (!pm.has(k)) pm.set(k, []); pm.get(k).push(p); });
+  const em = new Map(); evs.forEach((e) => { if (!em.has(e.employee_id)) em.set(e.employee_id, []); em.get(e.employee_id).push(e); });
+  return { emps: new Map(emps.map((e) => [e.id, e])), empList: emps, persons: new Map(pers.map((p) => [p.id, p])), personList: pers, punches: pm, sched: new Map(sched.map((s2) => [s2.employee_id + '|' + s2.work_date, s2])),
+    events: em, holidays: new Map(holidays.map((x) => [x.day, x])), deptN: (id) => nm(depts.find((d) => d.id === id)), devName: (id) => (devices.find((d) => d.id === id) || {}).name || '#' + id, devices };
+}
+
+/* ---------- كشف الحضور ---------- */
+async function viewAttendance() {
+  const f = S.cache.att || (S.cache.att = { month: cycleKey(today()), branch: '', dept: '', who: 'emp', emp: '', status: '', page: 0 });
+  if (!f.branch) f.branch = String((S.branches[0] || {}).id || '');
+  const b = bounds(f.month);
+  const ctx = await loadAttCtx(f.branch, b.s, b.e, f.who === 'persons' ? 'person' : 'emp');
+  const depts = await q(sb.from('departments').select('*').eq('branch_id', Number(f.branch)));
+  const mI = inp({ type: 'month', value: f.month, 'aria-label': t('repMonth'), onChange: (e) => { f.month = e.target.value; f.page = 0; render(); } });
+  const bS = sel(S.branches.map((x) => [x.id, bName(x)]), f.branch, { 'aria-label': t('cBranch'), onChange: (e) => { f.branch = e.target.value; f.dept = ''; f.emp = ''; f.page = 0; render(); } });
+  const whoS = sel([['emp', t('aEmps')], ['persons', t('aPersons')]], f.who, { 'aria-label': t('aWho'), onChange: (e) => { f.who = e.target.value; f.emp = ''; f.page = 0; render(); } });
+  const dS = sel([['', t('allDepts')], ...depts.map((d) => [d.id, nm(d)])], f.dept, { 'aria-label': t('cDept'), onChange: (e) => { f.dept = e.target.value; f.emp = ''; f.page = 0; draw(); } });
+  const eS = h('select', { class: 'inp', 'aria-label': t('fEmployee') });
+  const fillE = () => {
+    const list = f.who === 'persons' ? ctx.personList.map((p) => ['p' + p.id, p.full_name]) : ctx.empList.filter((e) => !f.dept || String(e.department_id) === f.dept).map((e) => ['e' + e.id, e.code + ' - ' + e.full_name]);
+    eS.replaceChildren(h('option', { value: '' }, t('allEmps')), ...list.map(([v, l]) => h('option', { value: v, selected: v === f.emp }, l)));
+  };
+  fillE(); eS.addEventListener('change', () => { f.emp = eS.value; f.page = 0; draw(); });
+  const stS = sel([['', t('aAllSt')], ...Object.entries(ST_L).map(([k, l]) => [k, t(l)])], f.status, { 'aria-label': t('cStatus'), onChange: (e) => { f.status = e.target.value; f.page = 0; draw(); } });
+  const box = h('div', { style: 'display:flex;flex-direction:column;gap:10px' });
+  let filtered = [];
+  const compute = () => {
+    let rows;
+    if (f.who === 'persons') { const ids = f.emp ? [Number(f.emp.slice(1))] : ctx.personList.map((p) => p.id); rows = attRows(ctx, 'person', ids, b.s, b.e); }
+    else { const ids = ctx.empList.filter((e) => (e.status === 'active' || [...ctx.punches.keys()].some((k) => k.startsWith('emp' + e.id + '|'))) && (!f.dept || String(e.department_id) === f.dept) && (!f.emp || 'e' + e.id === f.emp)).map((e) => e.id); rows = attRows(ctx, 'emp', ids, b.s, b.e); }
+    return rows.filter((r) => !f.status || r.status === f.status);
+  };
+  const dayCard = (r, tr) => {
+    const card = h('tr', { class: 'daycard' }, h('td', { colspan: '11' }, h('div', { style: 'display:flex;flex-direction:column;gap:8px;padding:6px 2px' },
+      h('b', null, t('aDayCard') + ': ' + r.name + ' — ' + dayName(wday(r.d)) + ' ' + fmtDate(r.d)),
+      h('div', null, h('span', { class: 'lbl' }, t('aPunches')), r.punches.length ? h('ul', { style: 'margin:0;padding-inline-start:18px;line-height:1.9' }, r.punches.map((p) => h('li', null,
+        h('b', { dir: 'ltr' }, tsTime(p.ts)), ' · ', ctx.devName(p.device_id), p.manual ? ' · ' + t('aManual') : '', String(p.ts) !== String(p.src_ts) && !p.manual ? ' · ' + t('aEdited', { t: tsTime(p.src_ts) }) : '', p.note ? ' · ' + p.note : '',
+        isAdmin() ? h('span', { class: 'no-print' }, ' ', h('button', { class: 'linkbtn', type: 'button', onClick: async () => { const v = prompt(t('aNewTime'), tsTime(p.ts)); if (!v || !/^\d{1,2}:\d{2}$/.test(v.trim())) return; const why = prompt(t('aReason'), p.note || ''); if (why === null) return;
+          try { await q(sb.from('punches').update({ ts: r.d + ' ' + v.trim().padStart(5, '0') + ':00', note: nn(why.trim()) }).eq('id', p.id)); toast(t('saved')); render(); } catch (ex) { fail(ex); } } }, t('aEditT')), ' ',
+          h('button', { class: 'linkbtn', type: 'button', onClick: async () => { if (!confirm(t('confirmDel'))) return; try { await q(sb.from('punches').delete().eq('id', p.id)); toast(t('delOk')); render(); } catch (ex) { fail(ex); } } }, t('aDelP'))) : null))) : h('div', { class: 'muted' }, t('aNoPunch')),
+        isAdmin() ? h('button', { class: 'btn2 sm no-print', type: 'button', style: 'margin-top:6px', onClick: async () => {
+          const v = prompt(t('aNewTime'), '09:00'); if (!v || !/^\d{1,2}:\d{2}$/.test(v.trim())) return; const why = prompt(t('aReason'), ''); if (why === null) return;
+          const dev = ctx.devices[0]; if (!dev) { toast(t('fpNoDev'), 'err'); return; }
+          const ts = r.d + ' ' + v.trim().padStart(5, '0') + ':00';
+          try { await q(sb.from('punches').insert({ device_id: dev.id, code: 'يدوي', src_ts: ts, ts, manual: true, note: nn(why.trim()), employee_id: r.who === 'emp' ? r.id : null, person_id: r.who === 'person' ? r.id : null })); toast(t('saved')); render(); } catch (ex) { fail(ex); }
+        } }, t('aAddP')) : null),
+      r.events.length ? h('div', null, h('span', { class: 'lbl' }, t('aDayEvents')), h('div', { class: 'row' }, r.events.map((e) => link('#event/' + e.id, { class: 'pill' }, L() ? e.event_type_name_en || e.event_type_name : e.event_type_name)))) : null,
+      r.who === 'emp' && (isAdmin() || can('approve_events')) ? h('div', { class: 'no-print' }, h('button', { class: 'btn2 sm', type: 'button', onClick: (ev) => { ev.currentTarget.replaceWith(inquiryForm({ kind: 'day', employee_id: r.id, day: r.d })); } }, t('iAsk'))) : null)));
+    return card;
+  };
+  const draw = () => {
+    filtered = compute();
+    const cnt = {}; filtered.forEach((r) => (cnt[r.status] = (cnt[r.status] || 0) + 1));
+    const diffSum = filtered.reduce((s2, r) => s2 + (r.diff || 0), 0);
+    f.page = Math.min(f.page || 0, Math.max(0, Math.ceil(filtered.length / PAGE) - 1));
+    const pg = filtered.slice(f.page * PAGE, f.page * PAGE + PAGE);
+    const tbody = h('tbody');
+    pg.forEach((r) => {
+      const tr = h('tr', { class: 'click' }, h('td', { style: 'white-space:nowrap' }, dayName(wday(r.d)) + ' ' + fmtDate(r.d)), h('td', null, r.code), h('td', { style: 'font-weight:600' }, r.who === 'emp' ? link('#employee/' + r.id, null, r.name) : r.name), h('td', null, r.dept),
+        h('td', { dir: 'ltr' }, r.in || '—'), h('td', { dir: 'ltr' }, r.out || '—'), h('td', { class: 'num' }, r.worked != null ? hm(r.worked) : '—'), h('td', { class: 'num' }, r.req ? hm(r.req) : '—'),
+        h('td', { class: 'num' }, r.diff ? h('span', { class: 'sg ' + (r.diff < 0 ? 'minus' : 'plus'), dir: 'ltr' }, hm(r.diff)) : '—'), h('td', null, chip(t(ST_L[r.status]), ST_C[r.status])), h('td', { class: 'muted', style: 'max-width:260px' }, r.notes.join(' · ') || ''));
+      let open = null;
+      tr.addEventListener('click', (ev) => { if (ev.target.closest('a,button')) return; if (open) { open.remove(); open = null; return; } open = dayCard(r, tr); tr.after(open); });
+      tbody.append(tr);
+    });
+    box.replaceChildren(
+      h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fit,minmax(120px,1fr))' }, Object.keys(ST_L).filter((k) => cnt[k]).map((k) => h('button', { type: 'button', class: 'mini', style: 'text-align:start;cursor:pointer;border:none', onClick: () => { f.status = f.status === k ? '' : k; stS.value = f.status; f.page = 0; draw(); } }, h('div', { class: 'muted' }, t(ST_L[k])), h('div', { class: 'mini-v' }, cnt[k]))),
+        h('div', { class: 'mini' }, h('div', { class: 'muted' }, t('aDiff')), h('div', { class: 'mini-v', dir: 'ltr', style: 'text-align:start;color:' + (diffSum < 0 ? 'var(--danger)' : 'var(--ok-ink)') }, hm(diffSum)))),
+      h('div', { class: 'muted' }, t('count') + ': ' + filtered.length + ' · ' + t('aDiffNote')),
+      filtered.length ? h('div', { class: 'card scroll', style: 'padding:0' }, h('table', { style: 'min-width:1150px' }, h('thead', null, h('tr', null, h('th', null, t('cDate')), h('th', null, t('cCode')), h('th', null, t('cName')), h('th', null, f.who === 'persons' ? t('pKind') : t('cDept')),
+        h('th', null, t('aIn')), h('th', null, t('aOut')), h('th', null, t('aWorked')), h('th', null, t('aReq')), h('th', null, t('aDiff')), h('th', null, t('cStatus')), h('th', null, t('aNotes')))), tbody)) : h('div', { class: 'card muted' }, t('aNoData')),
+      pager(filtered.length, f.page, (p) => { f.page = p; draw(); window.scrollTo(0, 0); }));
+  };
+  const exportX = () => {
+    const rows = [[t('cDate'), t('cDay'), t('cCode'), t('cName'), f.who === 'persons' ? t('pKind') : t('cDept'), t('aIn'), t('aOut'), t('aWorked'), t('aReq'), t('aDiff'), t('cStatus'), t('aNotes'), t('aPunches')],
+      ...filtered.map((r) => [fmtDate(r.d), dayName(wday(r.d)), r.code, r.name, r.dept, r.in || '', r.out || '', r.worked != null ? r2(r.worked / 60) : '', r.req ? r2(r.req / 60) : '', r.diff ? r2(r.diff / 60) : '', t(ST_L[r.status]), r.notes.join(' · '), r.punches.map((p) => tsTime(p.ts)).join(' ')])];
+    const colors = { 9: 'sign' };
+    xlsxWrite([{ name: monthLabel(f.month), rows, colors, widths: [12, 10, 8, 26, 16, 8, 8, 9, 9, 9, 14, 30, 30] }], (L() ? 'attendance_' : 'كشف-الحضور_') + bName(S.branches.find((x) => String(x.id) === f.branch)).replace(/[\[\]\s]+/g, '-') + '_' + f.month + '.xlsx');
+  };
+  draw();
+  return h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
+    h('div', { class: 'between' }, h('div', null, h('h1', null, t('nAtt')), h('div', { class: 'muted', style: 'margin-top:4px' }, monthLabel(f.month) + ' (' + rangeLabel(f.month) + ') · ' + t('aFuture'))),
+      h('div', { class: 'row no-print' }, h('button', { class: 'btn2', type: 'button', onClick: exportX }, t('repExcel')), h('button', { class: 'btn2', type: 'button', onClick: () => window.print() }, t('repPrint')))),
+    h('div', { class: 'card no-print' }, h('div', { class: 'grid' }, field(t('repMonth'), mI), S.branches.length > 1 ? field(t('cBranch'), bS) : null, field(t('aWho'), whoS), f.who === 'persons' ? null : field(t('cDept'), dS), field(t('fEmployee'), searchable(eS)), field(t('cStatus'), stS))),
+    box);
+}
+
+/* ---------- ملخص الحضور في ملف الموظف ---------- */
+function empAttCard(emp) {
+  const box = h('div', { class: 'muted' }, t('loading'));
+  const m = S.cache.empMonth || cycleKey(today()); const b = bounds(m);
+  loadAttCtx(String(emp.primary_branch_id), b.s, b.e, 'emp').then((ctx) => {
+    if (!ctx.emps.has(emp.id)) ctx.emps.set(emp.id, emp);
+    const rows = attRows(ctx, 'emp', [emp.id], b.s, b.e);
+    const cnt = {}; rows.forEach((r) => (cnt[r.status] = (cnt[r.status] || 0) + 1));
+    const diff = rows.reduce((s2, r) => s2 + (r.diff || 0), 0);
+    box.replaceChildren(h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fit,minmax(120px,1fr))' }, ['present', 'absent', 'single', 'leave', 'restwork'].map((k) => h('div', { class: 'mini' }, h('div', { class: 'muted' }, t(ST_L[k])), h('div', { class: 'mini-v' }, cnt[k] || 0))),
+      h('div', { class: 'mini' }, h('div', { class: 'muted' }, t('aDiff')), h('div', { class: 'mini-v', dir: 'ltr', style: 'text-align:start;color:' + (diff < 0 ? 'var(--danger)' : 'var(--ok-ink)') }, hm(diff)))),
+      h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn2 sm', type: 'button', onClick: () => { S.cache.att = { month: m, branch: String(emp.primary_branch_id), dept: '', who: 'emp', emp: 'e' + emp.id, status: '', page: 0 }; go('attendance'); } }, t('aOpenSheet'))));
+  }).catch((ex) => box.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)));
+  return h('div', { class: 'card' }, h('h2', null, t('aAttMonth') + ' — ' + monthLabel(m)), box);
+}
+
+/* ---------- الاستفسارات ---------- */
+function inquiryForm(subject) {
+  const wrap = h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px;border-color:var(--accent)' }, h('div', { class: 'muted' }, t('loading')));
+  q(sb.rpc('inquiry_default_recipients', { p_emp: subject.employee_id || null, p_person: subject.person_id || null })).then((recs) => {
+    const checks = recs.map((u) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: u.user_id, checked: true }), u.full_name));
+    const body = h('textarea', { class: 'inp', rows: '3', 'aria-label': t('iBody'), placeholder: t('iBody') });
+    wrap.replaceChildren(h('h2', { style: 'margin:0' }, t('iNew')),
+      h('div', null, h('span', { class: 'lbl' }, t('iTo')), recs.length ? h('div', { class: 'row' }, checks) : h('div', { class: 'box warn' }, t('iNoRec'))), body,
+      h('div', null, h('button', { class: 'btn', type: 'button', onClick: async (ev) => {
+        const to = checks.map((c) => c.querySelector('input')).filter((i) => i.checked).map((i) => i.value);
+        if (!body.value.trim() || !to.length) { toast(t('fieldsMissing'), 'err'); return; }
+        ev.currentTarget.disabled = true;
+        try { const id = await q(sb.rpc('inquiry_create', { p_kind: subject.kind, p_event: subject.event_id || null, p_emp: subject.employee_id || null, p_person: subject.person_id || null, p_day: subject.day || null, p_body: body.value.trim(), p_recipients: to })); toast(t('iSent')); go('inquiry', id); }
+        catch (ex) { fail(ex); ev.currentTarget.disabled = false; }
+      } }, t('iSend'))));
+  }).catch((ex) => wrap.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)));
+  return wrap;
+}
+async function viewInquiries() {
+  const f = S.cache.inqf || (S.cache.inqf = { status: 'open' });
+  const [inqs, mine] = await Promise.all([q(sb.from('inquiries').select('*').eq('status', f.status).order('created_at', { ascending: false }).limit(300)), q(sb.from('inquiry_members').select('inquiry_id,last_read').eq('user_id', S.profile.id))]);
+  const ids = inqs.map((i) => i.id);
+  const [msgs, emps, evs] = await Promise.all([
+    ids.length ? q(sb.from('inquiry_messages').select('inquiry_id,user_id,body,created_at').in('inquiry_id', ids).order('created_at', { ascending: false })) : [],
+    q(sb.from('employees').select('id,code,full_name')),
+    ids.length ? q(sb.from('v_events').select('id,event_type_name,event_type_name_en,date_from').in('id', inqs.filter((i) => i.event_id).map((i) => i.event_id))) : []]);
+  const lastRead = new Map(mine.map((m) => [m.inquiry_id, m.last_read]));
+  const latest = new Map(); msgs.forEach((m) => { if (!latest.has(m.inquiry_id)) latest.set(m.inquiry_id, m); });
+  const unread = (i) => msgs.some((m) => m.inquiry_id === i.id && m.user_id !== S.profile.id && m.created_at > (lastRead.get(i.id) || '1970'));
+  const subj = (i) => { const e = emps.find((x) => x.id === i.employee_id); const ev = evs.find((x) => x.id === i.event_id);
+    return (i.kind === 'event' ? t('iOnEvent') + (ev ? ': ' + (L() ? ev.event_type_name_en || ev.event_type_name : ev.event_type_name) : '') : t('iOnDay')) + (e ? ' — ' + e.full_name + ' (' + e.code + ')' : '') + (i.day ? ' — ' + fmtDate(i.day) : ''); };
+  return h('div', { style: 'display:flex;flex-direction:column;gap:14px' }, h('h1', null, t('nInq')),
+    h('div', { class: 'pills' }, [['open', t('iOpen')], ['closed', t('iClosed')]].map(([v, l]) => h('button', { type: 'button', class: 'pill' + (f.status === v ? ' on' : ''), onClick: () => { f.status = v; render(); } }, l))),
+    inqs.length ? h('div', { class: 'plan-grid', style: 'grid-template-columns:1fr' }, inqs.map((i) => { const m = latest.get(i.id); const un = unread(i);
+      return h('a', { class: 'card plan-card inq-card' + (un ? ' unread' : ''), href: '#inquiry/' + i.id }, h('div', { class: 'between' }, h('b', null, subj(i)), un ? chip(t('iUnreadT'), 'warn') : null),
+        m ? h('div', { class: 'muted' }, '«' + m.body.slice(0, 140) + '»') : null, h('div', { class: 'muted', dir: 'ltr', style: 'text-align:start' }, new Date((m || i).created_at).toLocaleString('en-GB'))); })) : h('div', { class: 'card muted' }, t('iNone')));
+}
+async function viewInquiry() {
+  const id = Number(S.param);
+  const i = await q(sb.from('inquiries').select('*').eq('id', id).maybeSingle());
+  if (!i) return h('div', { class: 'box err' }, t('noRows'));
+  const [msgs, people] = await Promise.all([q(sb.from('inquiry_messages').select('*').eq('inquiry_id', id).order('created_at')), q(sb.rpc('inquiry_people', { p_inq: id }))]);
+  sb.rpc('inquiry_read', { p_inq: id }).then(() => {});
+  const pN = (uid) => (people.find((p) => p.user_id === uid) || {}).full_name || (uid === S.profile.id ? S.profile.full_name : '—');
+  const subj = h('div', { class: 'muted' }, t('loading'));
+  (async () => {
+    try {
+      if (i.kind === 'event' && i.event_id) {
+        const ev = await q(sb.from('v_events').select('*').eq('id', i.event_id).maybeSingle());
+        subj.replaceChildren(ev ? h('div', { class: 'row' }, link('#event/' + ev.id, { style: 'font-weight:700' }, (L() ? ev.event_type_name_en || ev.event_type_name : ev.event_type_name)), h('span', null, ev.employee_name + ' (' + ev.employee_code + ')'), h('span', null, fmtDate(ev.date_from)), statusChip(ev.status), signed(ev.category, ev.status === 'approved' ? ev.final : ev.suggested, ev.unit)) : t('noRows'));
+      } else {
+        const emp = i.employee_id ? await q(sb.from('employees').select('id,code,full_name,primary_branch_id,department_id,work_hours,rest_days,status').eq('id', i.employee_id).maybeSingle()) : null;
+        const parts = [h('b', null, (emp ? emp.full_name + ' (' + emp.code + ')' : '') + ' — ' + dayName(wday(i.day)) + ' ' + fmtDate(i.day))];
+        if (emp && can('view_attendance')) {
+          const ctx = await loadAttCtx(String(emp.primary_branch_id), i.day, i.day, 'emp'); if (!ctx.emps.has(emp.id)) ctx.emps.set(emp.id, emp);
+          const r = attRows(ctx, 'emp', [emp.id], i.day, i.day)[0];
+          if (r) parts.push(h('div', { class: 'row' }, chip(t(ST_L[r.status]), ST_C[r.status]), h('span', { dir: 'ltr' }, (r.in || '—') + ' → ' + (r.out || '—')), r.punches.length ? h('span', { class: 'muted' }, t('aPunches') + ': ' + r.punches.map((p) => tsTime(p.ts)).join(' ، ')) : null, r.notes.length ? h('span', { class: 'muted' }, r.notes.join(' · ')) : null));
+          parts.push(h('div', null, h('button', { class: 'btn2 sm', type: 'button', onClick: () => { S.cache.att = { month: cycleKey(i.day), branch: String(emp.primary_branch_id), dept: '', who: 'emp', emp: 'e' + emp.id, status: '', page: 0 }; go('attendance'); } }, t('aOpenSheet'))));
+        }
+        subj.replaceChildren(...parts);
+      }
+    } catch (ex) { subj.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)); }
+  })();
+  const reply = h('textarea', { class: 'inp', rows: '3', placeholder: t('iReply'), 'aria-label': t('iReply') });
+  const canClose = isAdmin() || i.created_by === S.profile.id;
+  return h('div', { style: 'display:flex;flex-direction:column;gap:14px;max-width:900px' },
+    h('div', { class: 'no-print' }, link('#inquiries', null, '← ' + t('iBack'))),
+    h('div', { class: 'between' }, h('h1', null, i.kind === 'event' ? t('iOnEvent') : t('iOnDay')), h('div', { class: 'row' }, i.status === 'open' ? chip(t('iOpen'), 'warn') : chip(t('iClosed'), 'off'),
+      canClose ? h('button', { class: 'btn2 sm', type: 'button', onClick: async () => { try { await q(sb.rpc('inquiry_set_status', { p_inq: id, p_status: i.status === 'open' ? 'closed' : 'open' })); toast(t('saved')); render(); } catch (ex) { fail(ex); } } }, i.status === 'open' ? t('iClose') : t('iReopen')) : null)),
+    h('div', { class: 'card' }, h('h2', null, t('iSubject')), subj),
+    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('h2', { style: 'margin:0' }, t('iMsgs')),
+      msgs.map((m) => h('div', { class: 'msg' + (m.user_id === S.profile.id ? ' me' : '') }, h('div', { class: 'msg-h' }, h('b', null, pN(m.user_id)), h('span', { class: 'muted', dir: 'ltr' }, new Date(m.created_at).toLocaleString('en-GB'))), h('div', { style: 'white-space:pre-line' }, m.body))),
+      i.status === 'open' ? h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, reply, h('div', null, h('button', { class: 'btn', type: 'button', onClick: async (ev) => {
+        if (!reply.value.trim()) return; ev.currentTarget.disabled = true;
+        try { await q(sb.rpc('inquiry_reply', { p_inq: id, p_body: reply.value.trim() })); toast(t('saved')); render(); } catch (ex) { fail(ex); ev.currentTarget.disabled = false; }
+      } }, t('iSendReply')))) : null));
+}
+
+/* ---------- إعدادات الأجهزة ---------- */
+async function devicesCard() {
+  const [devs, fixes] = await Promise.all([q(sb.from('fp_devices').select('*').order('name')), q(sb.from('fp_clock_fix').select('*').order('date_from'))]);
+  const run = async (p) => { try { await q(p); toast(t('saved')); render(); } catch (ex) { fail(ex); } };
+  const nI = inp({ type: 'text', 'aria-label': t('sDevName'), placeholder: t('sDevName') }); const bS = sel(S.branches.map((b) => [b.id, bName(b)]), (S.branches[0] || {}).id, { 'aria-label': t('cBranch') });
+  return h('div', { class: 'card' }, h('h2', null, t('sDev')), h('div', { class: 'muted', style: 'margin-bottom:10px' }, t('sDevNote')),
+    devs.map((d) => {
+      const a = inp({ value: d.name, 'aria-label': t('sDevName') }), b = sel(S.branches.map((x) => [x.id, bName(x)]), d.branch_id, { 'aria-label': t('cBranch') });
+      const fI = inp({ type: 'date', 'aria-label': t('fpFrom') }), tI = inp({ type: 'date', 'aria-label': t('fpTo') }), mI = inp({ type: 'number', step: '1', placeholder: '+60 / -30', 'aria-label': t('sFixMin'), style: 'max-width:130px' });
+      return h('div', { class: 'dev-box' }, h('div', { class: 'row', style: 'align-items:end' }, h('div', { style: 'flex:1 1 200px' }, field(t('sDevName'), a)), h('div', { style: 'flex:1 1 180px' }, field(t('cBranch'), b)),
+        d.is_active ? chip(t('uActive'), 'on') : chip(t('uOff'), 'off'),
+        h('button', { class: 'btn2 sm', type: 'button', onClick: () => run(sb.from('fp_devices').update({ name: a.value.trim(), branch_id: Number(b.value) }).eq('id', d.id)) }, t('save')),
+        h('button', { class: 'btn2 sm', type: 'button', onClick: () => run(sb.from('fp_devices').update({ is_active: !d.is_active }).eq('id', d.id)) }, d.is_active ? t('sClose') : t('sOpen'))),
+        h('div', { class: 'muted', style: 'margin-top:6px' }, t('sFix') + ': ' + t('sFixNote')),
+        fixes.filter((x) => x.device_id === d.id).map((x) => h('div', { class: 'row' }, h('span', { dir: 'ltr' }, fmtDate(x.date_from) + ' – ' + fmtDate(x.date_to) + ' : ' + (x.minutes > 0 ? '+' : '') + x.minutes + ' min'), h('button', { class: 'linkbtn', type: 'button', onClick: () => run(sb.from('fp_clock_fix').delete().eq('id', x.id)) }, '✕'))),
+        h('div', { class: 'row', style: 'align-items:end' }, h('div', null, field(t('fpFrom'), fI)), h('div', null, field(t('fpTo'), tI)), h('div', null, field(t('sFixMin'), mI)),
+          h('button', { class: 'btn2 sm', type: 'button', onClick: () => { if (!fI.value || !tI.value || !mI.value) { toast(t('fieldsMissing'), 'err'); return; } run(sb.from('fp_clock_fix').insert({ device_id: d.id, date_from: fI.value, date_to: tI.value, minutes: Number(mI.value) })); } }, t('sFixAdd'))));
+    }),
+    h('div', { class: 'row', style: 'margin-top:12px;align-items:end' }, h('div', { style: 'flex:1 1 220px' }, field(t('sDevName'), nI)), h('div', { style: 'flex:1 1 180px' }, field(t('cBranch'), bS)),
+      h('button', { class: 'btn', type: 'button', onClick: () => { if (!nI.value.trim()) { toast(t('fieldsMissing'), 'err'); return; } run(sb.from('fp_devices').insert({ name: nI.value.trim(), branch_id: Number(bS.value) })); } }, t('sDevAdd'))));
+}
 
 /* ====================== التشغيل ====================== */
 (async () => {
