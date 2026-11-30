@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0}
@@ -106,6 +106,30 @@ tr.grp td{background:var(--accent-soft);color:var(--accent);font-weight:800}
 td.num{text-align:center}
 td.diff{box-shadow:inset 0 0 0 2px var(--danger);color:var(--danger);font-weight:800}
 .print-only{display:none}
+tbody tr:nth-child(even):not(.grp) td{background:var(--zebra)}
+.theme-light{--zebra:#faf6fc}.theme-dark{--zebra:#241629}
+tbody tr:hover:not(.grp) td{background:var(--surface2)}
+.nav-toggle{font:inherit;border:none;background:transparent;color:var(--muted);cursor:pointer;min-height:40px;border-radius:10px;display:flex;align-items:center;justify-content:flex-start;padding:0 14px}
+.nav-toggle:hover{background:var(--surface2)}
+.nav-ic{display:inline-flex;width:22px;justify-content:center;flex:none}
+.nav-ic svg{width:20px;height:20px}
+.nav-btn{justify-content:flex-start !important}
+.nav-btn .nav-tx{flex:1}
+body.nav-min nav.side{flex:0 0 72px;min-width:72px;max-width:72px;padding:14px 8px}
+body.nav-min .nav-tx{display:none}
+body.nav-min .nav-btn{justify-content:center !important;padding:9px 0;position:relative}
+body.nav-min .nav-btn .badge{position:absolute;top:2px;inset-inline-end:4px;font-size:10px;padding:0 5px;min-width:16px}
+body.nav-min .nav-toggle{justify-content:center;padding:0}
+.srch-wrap{display:flex;flex-direction:column;gap:6px}
+.srch{min-height:38px;font-size:14px}
+.pager{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.pager .pill{min-height:36px;padding:4px 12px}
+.perm-list{display:flex;flex-direction:column}
+.perm-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--row);flex-wrap:wrap}
+.perm-name{font-weight:700;min-width:200px}
+.perm-lv{min-width:240px;flex:0 1 300px}
+.scope-row{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;align-items:start}
+@media (max-width:760px){ .scope-row{grid-template-columns:1fr} .nav-toggle{display:none} .nav-ic svg{width:18px;height:18px} .nav-btn{flex-direction:column;gap:2px;font-size:11px !important} body.nav-min .nav-tx{display:inline} body.nav-min nav.side{max-width:none;min-width:0;padding:6px 8px} }
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (pointer:coarse){
   .inp,.qs{font-size:16px}
@@ -364,15 +388,15 @@ async function render() {
   applyChrome();
   if (!S.session || !S.profile) { mount(viewLogin()); return; }
   const seq = (S.renderSeq = (S.renderSeq || 0) + 1);
-  const [ok] = await Promise.all([refreshProfile(), loadCal()]);
+  const [ok] = await Promise.all([refreshProfile(), loadCal(), loadWindows()]);
   if (seq !== S.renderSeq || !S.session || !S.profile) return;
   if (!ok) { mount(viewLogin(t('noProfile'))); return; }
-  const views = { home: viewHome, employees: viewEmployees, employee: viewEmployee, import: viewImport, users: viewUsers, settings: viewSettings, account: viewAccount, register: viewRegister, events: viewEvents, schedule: viewSchedule, reports: viewReports, audit: viewAudit, plan: viewPlan, report: viewReport, event: viewEvent };
+  const views = { home: viewHome, employees: viewEmployees, employee: viewEmployee, import: viewImport, users: viewUsers, settings: viewSettings, account: viewAccount, register: viewRegister, events: viewEvents, schedule: viewSchedule, reports: viewReports, audit: viewAudit, plan: viewPlan, report: viewReport, event: viewEvent, perms: viewPerms };
   try {
     if (can('approve_events')) { const c = await sb.from('events').select('id', { count: 'exact', head: true }).eq('status', 'pending'); S.pendingCount = c.count || 0; }
     else if (canEvents()) {
-      if (S.route === 'events') setPref('hr_seen_' + S.profile.id, new Date().toISOString());
-      if (!pref('hr_seen_' + S.profile.id, null)) setPref('hr_seen_' + S.profile.id, new Date().toISOString());
+      if (S.route === 'events') { const lr = await sb.from('events').select('reviewed_at').not('reviewed_at', 'is', null).order('reviewed_at', { ascending: false }).limit(1); setPref('hr_seen_' + S.profile.id, (lr.data && lr.data[0] && lr.data[0].reviewed_at) || new Date().toISOString()); }
+      if (!pref('hr_seen_' + S.profile.id, null)) { const lr = await sb.from('events').select('reviewed_at').not('reviewed_at', 'is', null).order('reviewed_at', { ascending: false }).limit(1); setPref('hr_seen_' + S.profile.id, (lr.data && lr.data[0] && lr.data[0].reviewed_at) || '1970-01-01T00:00:00Z'); }
       const seen = pref('hr_seen_' + S.profile.id, new Date().toISOString());
       const [c1, c2] = await Promise.all([sb.from('events').select('id', { count: 'exact', head: true }).eq('status', 'clarify'), sb.from('events').select('id', { count: 'exact', head: true }).in('status', ['rejected', 'approved']).gt('reviewed_at', seen)]);
       S.pendingCount = (c1.count || 0) + (c2.count || 0);
@@ -380,7 +404,7 @@ async function render() {
   } catch (e) { S.pendingCount = 0; }
   if (seq !== S.renderSeq || !S.profile) return;
   let fn = views[S.route] || viewHome;
-  if (!isAdmin() && ['import', 'users', 'settings', 'audit'].includes(S.route)) fn = viewHome;
+  if (!isAdmin() && ['import', 'users', 'settings', 'audit', 'perms'].includes(S.route)) fn = viewHome;
   if (ROUTE_OK[S.route] && !ROUTE_OK[S.route]()) fn = viewHome;
   const rk = S.route + '/' + (S.param ?? '');
   if (S.lastRk && S.lastRk !== rk) (S.scrollPos || (S.scrollPos = {}))[S.lastRk] = window.scrollY;
@@ -530,13 +554,6 @@ async function viewSettings() {
     h('div', { class: 'row', style: 'margin-top:12px;align-items:end' }, h('div', { style: 'flex:1 1 160px' }, field(t('cBranch'), dBr)), h('div', { style: 'flex:1 1 180px' }, field(t('sNameAr'), dAr)), h('div', { style: 'flex:1 1 180px' }, field(t('sNameEn'), dEn)),
       h('button', { class: 'btn', type: 'button', onClick: () => { if (!dAr.value.trim()) { toast(t('fieldsMissing'), 'err'); return; } origRun(sb.from('departments').insert({ branch_id: Number(dBr.value), name: dAr.value.trim(), name_en: nn(dEn.value.trim()) })); } }, t('sAddDept')))));
 
-  // فترات التسجيل
-  const mInp = inp({ type: 'month', value: today().slice(0, 7) });
-  wrap.append(h('div', { class: 'card' }, h('h2', null, t('sPeriods')), h('div', { class: 'muted', style: 'margin-bottom:10px' }, t('sPeriodsNote')),
-    h('div', { class: 'pills' }, periods.map((p) => h('button', { type: 'button', class: 'pill' + (p.is_open ? ' on' : ''), 'aria-pressed': p.is_open ? 'true' : 'false', onClick: () => origRun(sb.from('periods').update({ is_open: !p.is_open }).eq('month', p.month)) }, monthLabel(p.month.slice(0, 7)) + ' (' + rangeLabel(p.month.slice(0, 7)) + '): ' + (p.is_open ? t('sOpenTxt') : t('sClosedTxt'))))),
-    h('div', { class: 'row', style: 'margin-top:12px;align-items:end' }, h('div', { style: 'min-width:200px' }, field(t('sAddMonth'), mInp)),
-      h('button', { class: 'btn', type: 'button', onClick: () => { if (!mInp.value) return; origRun(sb.from('periods').upsert({ month: mInp.value + '-01', is_open: true })); } }, t('sAddMonth')))));
-
   // أنواع الأحداث
   const catL = { deduction: t('catDed'), entitlement: t('catEnt'), leave: t('catLeave'), permission: t('catPerm'), neutral: t('catNeu') };
   const unitL = { hour: t('uHour'), day: t('uDay'), amount: t('uAmount') };
@@ -685,12 +702,11 @@ async function viewRegister() {
   const holSet = new Set(holidays.map((x) => x.day));
   if (editId && !ev) return h('div', { class: 'box err' }, t('noRows'));
   if (editId && !isAdmin() && !['pending', 'clarify'].includes(ev.status)) return h('div', { class: 'box err' }, t('lockedEv'));
-  const openSet = new Set(periods.filter((p) => p.is_open).map((p) => monthKey(p.month)));
   const setting = (k) => { const r = settings.find((s) => s.key === k); return r ? r.value : null; };
   const typeOf = (id) => types.find((x) => x.id === Number(id));
 
-  const branchOpts = isAdmin() ? S.branches.filter((b) => b.is_active || (ev && b.id === ev.branch_id)) : S.branches.filter((b) => b.id === S.profile.branch_id);
-  const brSel = sel(branchOpts.map((b) => [b.id, bName(b)]), ev ? ev.branch_id : (isAdmin() ? (S.cache.regBranch || (branchOpts[0] && branchOpts[0].id)) : S.profile.branch_id), { disabled: !isAdmin() || !!editId });
+  const branchOpts = S.branches.filter((b) => b.is_active || (ev && b.id === ev.branch_id));
+  const brSel = sel(branchOpts.map((b) => [b.id, bName(b)]), ev ? ev.branch_id : (S.cache.regBranch || (branchOpts[0] && branchOpts[0].id)), { disabled: branchOpts.length < 2 || !!editId });
   const empSel = h('select', { class: 'inp' });
   const fillEmps = () => {
     const b = Number(brSel.value); const extra = new Set(extraAll.filter((x) => x.branch_id === b).map((x) => x.employee_id));
@@ -757,7 +773,7 @@ async function viewRegister() {
   const checks = async () => {
     const my = ++checkSeq; const ty = typeOf(typeSel.value); const empId = Number(empSel.value); const out = [];
     const m = cycleKey(dFrom.value);
-    if (dFrom.value && !openSet.has(m)) out.push(h('div', { class: 'box ' + (isAdmin() ? 'warn' : 'err') }, isAdmin() ? t('wClosedAdmin') : t('wClosed')));
+    if (dFrom.value && !dateOpen(dFrom.value)) out.push(h('div', { class: 'box ' + (isAdmin() ? 'warn' : 'err') }, isAdmin() ? t('wClosedWAdmin') : t('wClosedW')));
     if (ty && ty.needs_range && dTo.value && dTo.value < dFrom.value) out.push(h('div', { class: 'box err' }, t('wDates')));
     if (ty && empId && dFrom.value) {
       try {
@@ -851,14 +867,14 @@ async function viewRegister() {
     } catch (ex) { fail(ex); submit.disabled = false; }
   });
 
-  const openList = [...openSet].sort();
+  const openList = (S.windows || []).filter((w) => w.date_to >= addDays(today(), -60));
   return h('div', { style: 'display:flex;flex-direction:column;gap:16px;max-width:900px' },
-    h('div', null, h('h1', null, editId ? t('regEdit') : t('regTitle')), h('div', { class: 'muted', style: 'margin-top:4px' }, openList.length ? t('openMonths') + openList.map((k) => monthLabel(k) + ' (' + rangeLabel(k) + ')').join(' · ') : t('noneOpen'))),
+    h('div', null, h('h1', null, editId ? t('regEdit') : t('regTitle')), h('div', { class: 'muted', style: 'margin-top:4px' }, openList.length ? t('openWins') + openList.map((w) => fmtDate(w.date_from) + ' – ' + fmtDate(w.date_to)).join(' · ') : t('noneOpenW'))),
     ev && ev.status === 'clarify' && ev.review_note ? h('div', { class: 'box warn' }, t('noteP') + ev.review_note) : null,
     instrBox,
     h('div', { class: 'card grid' },
-      isAdmin() ? field(t('cBranch'), brSel) : null,
-      field(t('fEmployee'), empSel, { req: true }), field(t('fEventType'), typeSel, { req: true }), field(t('fDetail'), detSel),
+      branchOpts.length > 1 ? field(t('cBranch'), brSel) : null,
+      field(t('fEmployee'), searchable(empSel), { req: true }), field(t('fEventType'), typeSel, { req: true }), field(t('fDetail'), detSel),
       h('div', null, fromLbl, dFrom), toWrap, timeWrap,
       h('div', null, h('span', { class: 'lbl' }, t('fDuration')), durEl),
       h('div', null, sugLabel, h('div', { class: 'row', style: 'flex-wrap:nowrap' }, sug, unitEl), h('div', { class: 'muted', style: 'margin-top:4px' }, t('fSugNote')), sugHint),
@@ -876,26 +892,30 @@ async function viewEvents() {
   const setBulk = () => { bulkBtn.textContent = t('bulk', { n: selected.size }); bulkBtn.disabled = selected.size === 0; };
   setBulk();
   const finals = new Map();
-  const act = async (p, msg) => { try { await q(p); toast(msg); load(); } catch (ex) { fail(ex); } };
+  const act = async (p, msg) => { try { await q(p); toast(msg); load(true); } catch (ex) { fail(ex); } };
   bulkBtn.addEventListener('click', async () => {
     bulkBtn.disabled = true; let n = 0;
     try { for (const id of selected) { const v = finals.get(id); const patch = { status: 'approved' }; if (v != null && v !== '') patch.final = Number(v); await q(sb.from('events').update(patch).eq('id', id)); n++; } toast(t('bulkDone', { n })); }
     catch (ex) { fail(ex); }
-    selected.clear(); setBulk(); load();
+    selected.clear(); setBulk(); load(true);
   });
-  const load = async () => {
+  const load = async (keep) => {
+    if (!keep) f.page = 0; f.page = f.page || 0;
     listWrap.replaceChildren(h('div', { class: 'muted' }, t('loading')));
     try {
-      let qq = sb.from('v_events').select('*').order('date_from', { ascending: false }).order('id', { ascending: false });
+      let qq = sb.from('v_events').select('*', { count: 'exact' }).order('date_from', { ascending: false }).order('id', { ascending: false });
       if (f.month) qq = qq.gte('date_from', bounds(f.month).s).lte('date_from', bounds(f.month).e);
       if (f.status !== 'all') qq = qq.eq('status', f.status);
       if (f.branch) qq = qq.eq('branch_id', Number(f.branch));
       if (f.type) qq = qq.eq('event_type_id', Number(f.type));
-      let rows = await q(qq);
-      const txt = f.text.trim().toLowerCase();
-      if (txt) rows = rows.filter((r) => r.employee_name.toLowerCase().includes(txt) || String(r.employee_code).toLowerCase().includes(txt));
+      const txt = f.text.trim().replace(/[,()*%\\]/g, ' ').trim();
+      if (txt) qq = qq.or('employee_name.ilike.*' + txt + '*,employee_code.ilike.*' + txt + '*');
+      const my = (S.evSeq = (S.evSeq || 0) + 1);
+      const res = await qq.range(f.page * PAGE, f.page * PAGE + PAGE - 1); if (res.error) throw res.error;
+      if (my !== S.evSeq) return;
+      const rows = res.data, total = res.count || 0;
       selected.clear(); finals.clear(); setBulk();
-      listWrap.replaceChildren(h('div', { class: 'muted' }, t('count') + ': ' + rows.length), table(rows));
+      listWrap.replaceChildren(h('div', { class: 'muted' }, t('count') + ': ' + total), table(rows), pager(total, f.page, (p) => { f.page = p; load(true); window.scrollTo(0, 0); }));
     } catch (ex) { listWrap.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)); }
   };
   const table = (rows) => {
@@ -932,7 +952,7 @@ async function viewEvents() {
         if (!admin && !open) actions.push(h('span', { class: 'muted' }, t('stLocked')));
       }
       if (!admin && open && can('edit_events')) actions.push(h('button', { class: 'btn2 sm', type: 'button', onClick: () => go('register', r.id) }, t('editBtn')));
-      if (admin) actions.push(h('button', { class: 'btnd sm', type: 'button', onClick: () => { if (confirm(t('confirmDelEv'))) act(sb.from('events').delete().eq('id', r.id), t('delOk')); } }, t('delBtn')));
+      if (can('delete_events')) actions.push(h('button', { class: 'btnd sm', type: 'button', onClick: () => { if (confirm(t('confirmDelEv'))) act(sb.from('events').delete().eq('id', r.id), t('delOk')); } }, t('delBtn')));
       if (r.attachment) actions.push(h('button', { class: 'btn2 sm', type: 'button', onClick: async () => { const w = window.open('', '_blank'); const s = await sb.storage.from('attachments').createSignedUrl(r.attachment, 300); if (s.error) { if (w) w.close(); fail(s.error); } else if (w) w.location = s.data.signedUrl; else location.href = s.data.signedUrl; } }, t('viewAtt')));
       const cb = rev && r.status === 'pending' ? h('input', { type: 'checkbox', 'aria-label': t('cSel'), style: 'width:20px;height:20px', onChange: (e) => { if (e.target.checked) selected.add(r.id); else selected.delete(r.id); setBulk(); } }) : null;
       return rowLink(h('tr', null, rev ? h('td', null, cb) : null,
@@ -950,11 +970,11 @@ async function viewEvents() {
     h('button', { type: 'button', class: 'pill' + (f.status === v ? ' on' : ''), 'aria-pressed': f.status === v ? 'true' : 'false', onClick: () => { f.status = v; drawPills(); load(); } }, l)));
   drawPills();
   const month = inp({ type: 'month', value: f.month, 'aria-label': t('fMonth'), onChange: (e) => { f.month = e.target.value; load(); } });
-  const brSel = isAdmin() ? sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('cBranch'), onChange: (e) => { f.branch = e.target.value; load(); } }) : null;
+  const brSel = multiBr() ? sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('cBranch'), onChange: (e) => { f.branch = e.target.value; f.page = 0; load(); } }) : null;
   const tySel = sel([['', t('allTypes')], ...types.map((x) => [x.id, nm(x)])], f.type, { 'aria-label': t('cEvent'), onChange: (e) => { f.type = e.target.value; load(); } });
   const search = inp({ type: 'search', placeholder: t('search'), value: f.text, 'aria-label': t('search') });
   let st; search.addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => { f.text = search.value; load(); }, 300); });
-  load();
+  load(true);
   return h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     h('div', { class: 'between' }, h('div', null, h('h1', null, can('approve_events') ? t('revTitle') : t('evTitle')), h('div', { class: 'muted', style: 'margin-top:4px' }, can('approve_events') ? t('revSub') : t('evSub'))),
       h('div', { class: 'row' }, can('approve_events') ? bulkBtn : null, !isAdmin() && can('register_events') ? h('button', { class: can('approve_events') ? 'btn2' : 'btn', type: 'button', onClick: () => go('register') }, t('hRecord')) : null)),
@@ -1018,7 +1038,6 @@ Object.assign(TX.en, {
 });
 
 const LOGO = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjUgMS44IDExMy44IDExMy44Ij48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImciIGN4PSIzOCUiIGN5PSIyOCUiIHI9IjgwJSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYjQ2N2MyIi8+PHN0b3Agb2Zmc2V0PSIuNTUiIHN0b3AtY29sb3I9IiM4YTNmOTYiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM1YTIyNjIiLz48L3JhZGlhbEdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idyIgeDE9IjAiIHkxPSIwIiB4Mj0iMSIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmZiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2VlZTZmMSIvPjwvbGluZWFyR3JhZGllbnQ+PGZpbHRlciBpZD0icyIgeD0iLTIwJSIgeT0iLTIwJSIgd2lkdGg9IjE0MCUiIGhlaWdodD0iMTQwJSI+PGZlRHJvcFNoYWRvdyBkeD0iMS40IiBkeT0iMi4yIiBzdGREZXZpYXRpb249IjEuOCIgZmxvb2QtY29sb3I9IiMyYjBkMzMiIGZsb29kLW9wYWNpdHk9Ii42Ii8+PC9maWx0ZXI+PC9kZWZzPjxjaXJjbGUgY3g9IjYxLjkiIGN5PSI1OC4wIiByPSI1Ni4yIiBmaWxsPSJ1cmwoI2cpIi8+PHBhdGggZD0iTTg5LjM1LDI3LjMwIEw1Ni4xNSwyNy42NSBMODYuNDAsNjMuOTAgTDgyLjg1LDY5LjcwIEw0Ny42NSwzMC4zMCBDMzUsMjkgMjEuNSwzOSAyMC44NSw1My4yNSBMNDAuMjAsNzkuNDUgTDM0LjQ1LDg4LjcwIEw2Ny42NSw4OC4zNSBMMzcuNDAsNTIuMTAgTDQwLjk1LDQ2LjMwIEw3Ni4xNSw4NS43MCBDODguOCw4NyAxMDIuMyw3NyAxMDIuOTUsNjIuNzUgTDgzLjYwLDM2LjU1WiIgZmlsbD0idXJsKCN3KSIgc3Ryb2tlPSJ1cmwoI3cpIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsdGVyPSJ1cmwoI3MpIi8+PC9zdmc+';
-const can = (p) => isAdmin() || !!(S.profile && (S.profile.perms || []).includes(p));
 const BUCKETS = ['dh', 'dd', 'da', 'eh', 'ed', 'ea', 'la', 'lc', 'lo', 'ph'];
 const bucketOf = (cat, unit, bal) => cat === 'deduction' ? (unit === 'hour' ? 'dh' : unit === 'day' ? 'dd' : 'da') : cat === 'entitlement' ? (unit === 'hour' ? 'eh' : unit === 'day' ? 'ed' : 'ea') : cat === 'leave' ? (bal === 'annual' ? 'la' : bal === 'casual' ? 'lc' : 'lo') : cat === 'permission' ? 'ph' : 'nx';
 const r2 = (x) => Math.round(Number(x || 0) * 100) / 100;
@@ -1031,18 +1050,6 @@ const shiftHours = (a, b) => { if (!a || !b) return 0; const [h1, m1] = a.split(
 const workDays = (from, to, rest, holSet) => { let n = 0; for (let d = from; d <= to; d = addDays(d, 1)) { if ((rest || []).includes(wday(d)) || holSet.has(d)) continue; n++; } return n; };
 const restText = (arr) => (arr && arr.length ? arr.slice().sort().map(dayName).join(L() ? ', ' : '، ') : t('noRest'));
 const nowStamp = () => { const d = new Date(); return fmtDate(today()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-function xlsxWrite(sheets, fileName) {
-  const wb = XLSX.utils.book_new();
-  sheets.forEach(({ name, rows, widths }) => {
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    if (widths) ws['!cols'] = widths.map((w) => ({ wch: w }));
-    if (!L()) ws['!views'] = [{ RTL: true }];
-    XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31));
-  });
-  if (!L()) wb.Workbook = { Views: [{ RTL: true }] };
-  XLSX.writeFile(wb, fileName);
-}
-
 /* ---------- الموظف: عرض + تعديل ---------- */
 async function viewEmployee() {
   const isNew = S.param === 'new';
@@ -1060,7 +1067,8 @@ async function viewEmployee() {
     isNew ? [] : q(sb.from('employee_transfers').select('*').eq('employee_id', id).order('effective_date', { ascending: false })),
     isNew ? [] : q(sb.from('employment_periods').select('*').eq('employee_id', id).order('start_date', { ascending: false }))]);
   if (!isNew && !emp) return h('div', { class: 'box err' }, t('noRows'));
-  const e = emp || { code: '', full_name: '', primary_branch_id: isAdmin() ? (S.branches.find((b) => b.is_active) || {}).id : S.profile.branch_id, hire_date: today(), job_title: '', status: 'active', rest_days: [], work_hours: null };
+  const e = emp || Object.assign({ code: '', full_name: '', primary_branch_id: (S.branches.find((b) => b.is_active) || S.branches[0] || {}).id, hire_date: today(), job_title: '', status: 'active', rest_days: [], work_hours: null }, isNew && S.cache.empCopy ? S.cache.empCopy : {});
+  if (isNew) S.cache.empCopy = null;
   const brOf = (bid) => bName(S.branches.find((b) => b.id === bid));
   const deptOf = (did) => nm(depts.find((d) => d.id === did));
   const mgrOf = (mid) => { const m = allEmps.find((x) => x.id === mid); return m ? m.full_name + ' (' + m.code + ')' : '—'; };
@@ -1124,14 +1132,15 @@ async function viewEmployee() {
     monthInp.addEventListener('change', loadMonth); loadMonth();
     const exportMonth = () => {
       const m = monthInp.value;
-      const rows = [[e.full_name + ' (' + e.code + ')', '', '', '', '', '', ''], [t('repMonth') + ': ' + monthLabel(m) + ' (' + rangeLabel(m) + ')', '', '', '', '', '', ''], [],
+      const rows = [
         [t('cDate'), t('cEvent'), t('fDetail'), t('cSug'), t('cFinal'), t('unit'), t('cStatus')],
         ...monthRows.map((r) => [fmtDate(r.date_from) + (r.date_to !== r.date_from ? ' - ' + fmtDate(r.date_to) : ''), L() ? r.event_type_name_en || r.event_type_name : r.event_type_name, (L() ? r.detail_name_en || r.detail_name : r.detail_name) || '', r.suggested != null ? Number(r.suggested) : '', r.status === 'approved' && r.final != null ? Number(r.final) : '', unitName(r.unit), ({ pending: t('fsPending'), clarify: t('fsClarify'), approved: t('fsApproved'), rejected: t('fsRejected') })[r.status]])];
-      xlsxWrite([{ name: e.code, rows, widths: [22, 24, 20, 10, 12, 8, 14] }], (L() ? 'employee-' : 'موظف-') + e.code + '_' + m + '.xlsx');
+      xlsxWrite([{ name: monthLabel(m), rows, widths: [22, 24, 20, 10, 12, 8, 14] }], (L() ? 'employee-' : 'موظف-') + e.code + '_' + m + '.xlsx');
     };
     return h('div', { style: 'display:flex;flex-direction:column;gap:16px' },
       h('div', { class: 'between' }, h('div', null, h('h1', null, e.full_name), h('div', { class: 'row', style: 'margin-top:4px' }, h('span', { class: 'muted' }, t('cCode') + ' ' + e.code), e.status === 'active' ? chip(t('stActive'), 'on') : chip(t('stTerm'), 'off'))),
         h('div', { class: 'row' }, h('button', { class: 'btn2', type: 'button', onClick: () => go('employees') }, t('back')),
+          can('add_employees') ? h('button', { class: 'btn2', type: 'button', onClick: () => { S.cache.empCopy = { primary_branch_id: e.primary_branch_id, department_id: e.department_id, manager_id: e.manager_id, job_title: e.job_title, work_hours: e.work_hours, rest_days: e.rest_days }; S.cache.empDraft = null; toast(t('copyEmpDone')); go('employee', 'new'); } }, t('copyEmp')) : null,
           canEdit ? h('button', { class: 'btn', type: 'button', onClick: () => { S.cache.editEmp = id; render(); } }, t('editEmp')) : null)),
       h('div', { class: 'card' }, h('h2', null, t('sec1')), h('div', { class: 'kvgrid' },
         kv(t('fBranch'), brOf(e.primary_branch_id)), kv(t('fJob'), e.job_title), kv(t('fDept'), e.department_id ? deptOf(e.department_id) : '—'), kv(t('fMgr'), e.manager_id ? mgrOf(e.manager_id) : '—'),
@@ -1139,7 +1148,7 @@ async function viewEmployee() {
       h('div', { class: 'card' }, h('h2', null, t('sec2')), h('div', { class: 'kvgrid' },
         kv(t('fPhone'), e.phone), kv(t('fNid'), e.national_id), kv(t('fBirth'), e.birth_date ? fmtDate(e.birth_date) : '—'), kv(t('fFinger'), e.fingerprint_code),
         can('view_salary') ? kv(t('fSalary'), salaryRow ? Number(salaryRow.salary).toLocaleString('en-US') : '—') : null, kv(t('fAddr'), e.address), kv(t('fNotes'), e.notes))),
-      balanceCard(id),
+      can('view_leave') ? balanceCard(id) : null,
       h('div', { class: 'card' }, h('div', { class: 'between', style: 'margin-bottom:12px' }, h('h2', { style: 'margin:0' }, t('empMonths')), h('div', { class: 'row' }, monthInp, rangeEl, h('button', { class: 'btn2 sm', type: 'button', onClick: exportMonth }, t('exportMonth')))), monthBox),
       statusCard(), transferCard());
   }
@@ -1151,12 +1160,12 @@ async function viewEmployee() {
   mk('code', { required: true, disabled: adminOnly && !isNew }); mk('full_name', { required: true }); mk('hire_date', { type: 'date', required: true }); mk('job_title', { required: true });
   mk('national_id'); mk('phone', { type: 'tel' }); mk('birth_date', { type: 'date' }); mk('fingerprint_code'); mk('work_hours', { type: 'number', min: '1', max: '24', step: '0.5' });
   F.address = h('textarea', { class: 'inp', rows: '2' }, e.address || ''); F.notes = h('textarea', { class: 'inp', rows: '2' }, e.notes || '');
-  F.primary_branch_id = sel(S.branches.filter((b) => b.is_active || b.id === e.primary_branch_id).map((b) => [b.id, bName(b)]), e.primary_branch_id, { disabled: adminOnly });
+  F.primary_branch_id = sel(S.branches.filter((b) => b.is_active || b.id === e.primary_branch_id).map((b) => [b.id, bName(b)]), e.primary_branch_id, { disabled: adminOnly && !isNew });
   const deptOpts = () => [['', t('none')], ...depts.filter((d) => String(d.branch_id) === String(F.primary_branch_id.value) && (d.is_active || d.id === e.department_id)).map((d) => [d.id, nm(d)])];
   F.department_id = sel(deptOpts(), e.department_id);
   F.manager_id = sel([['', t('none')], ...allEmps.filter((x) => x.id !== id && x.status === 'active').sort((a, b) => cmpCode(a.code, b.code)).map((x) => [x.id, x.full_name + ' (' + x.code + ')'])], e.manager_id);
   const restBox = h('div', { class: 'row' }, [6, 0, 1, 2, 3, 4, 5].map((d) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: d, checked: (e.rest_days || []).includes(d) }), dayName(d))));
-  const salary = isAdmin() ? inp({ type: 'number', min: '0', step: '0.01', value: salaryRow ? salaryRow.salary : '' }) : null;
+  const salary = can('edit_salary') ? inp({ type: 'number', min: '0', step: '0.01', value: salaryRow ? salaryRow.salary : '' }) : null;
   const extraSet = new Set(extras.map((x) => x.branch_id));
   const extraBox = isAdmin() ? h('div', { class: 'row' }, S.branches.filter((b) => b.is_active || extraSet.has(b.id)).map((b) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: b.id, checked: extraSet.has(b.id) }), bName(b)))) : null;
   const transferDate = inp({ type: 'date', value: today() });
@@ -1192,10 +1201,12 @@ async function viewEmployee() {
         if (isAdmin() && row.primary_branch_id !== e.primary_branch_id) await q(sb.from('employee_transfers').insert({ employee_id: empId, from_branch_id: e.primary_branch_id, to_branch_id: row.primary_branch_id, effective_date: transferDate.value || today() }));
         await q(sb.from('employees').update(row).eq('id', empId));
       }
-      if (isAdmin()) {
+      if (salary) {
         const sv = salary.value.trim();
         if (sv !== '') await q(sb.from('employee_salary').upsert({ employee_id: empId, salary: Number(sv) }));
         else if (salaryRow) await q(sb.from('employee_salary').delete().eq('employee_id', empId));
+      }
+      if (isAdmin()) {
         const pb = Number(F.primary_branch_id.value);
         const want = new Set([...extraBox.querySelectorAll('input:checked')].map((c) => Number(c.value)).filter((b) => b !== pb));
         const del = [...extraSet].filter((b) => !want.has(b)); const add = [...want].filter((b) => !extraSet.has(b));
@@ -1211,7 +1222,7 @@ async function viewEmployee() {
       h('div', { class: 'row' }, h('button', { class: 'btn2', type: 'button', onClick: cancel }, t('cancel')), h('button', { class: 'btn', type: 'button', onClick: (ev) => save(ev.currentTarget) }, t('save')))),
     h('div', { class: 'card' }, h('h2', null, t('sec1')), h('div', { class: 'grid' },
       field(t('fCode'), F.code, { req: true }), field(t('fName'), F.full_name, { req: true }), field(t('fBranch'), F.primary_branch_id, { req: true }),
-      field(t('fHire'), F.hire_date, { req: true }), field(t('fJob'), F.job_title, { req: true }), field(t('fDept'), F.department_id), field(t('fMgr'), F.manager_id),
+      field(t('fHire'), F.hire_date, { req: true }), field(t('fJob'), F.job_title, { req: true }), field(t('fDept'), F.department_id), field(t('fMgr'), searchable(F.manager_id)),
       field(t('fHours'), F.work_hours), h('div', { style: 'grid-column:1/-1' }, h('span', { class: 'lbl' }, t('fRest')), restBox), transferWrap)),
     h('div', { class: 'card' }, h('h2', null, t('sec2')), h('div', { class: 'grid' },
       field(t('fNid'), F.national_id), field(t('fPhone'), F.phone), field(t('fBirth'), F.birth_date), field(t('fFinger'), F.fingerprint_code),
@@ -1238,7 +1249,7 @@ async function viewUsers() {
   const cards = users.map((u) => {
     const me = u.id === S.profile.id;
     const bSel = u.role === 'manager' ? sel(brOpts, u.branch_id, { 'aria-label': t('uBranch'), onChange: (ev) => upd(u.id, { branch_id: Number(ev.target.value) }) }) : null;
-    const permBox = u.role === 'manager' ? permEditor(u, users, async (perms, rerender, msg) => { try { await q(sb.from('profiles').update({ perms }).eq('id', u.id)); toast(msg || t('saved')); if (rerender) render(); } catch (ex) { fail(ex); render(); } }) : h('div', { class: 'muted' }, t('permsNote'));
+    const permBox = h('div', { class: 'row' }, h('span', { class: 'muted' }, permsSummary(u)), u.id === S.profile.id ? null : h('a', { href: '#perms/' + u.id, class: 'btn2 sm' }, t('prEditBtn')));
     return h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' },
       h('div', { class: 'between' }, h('div', null, h('div', { style: 'font-weight:700;font-size:16px' }, u.full_name, ' ', u.is_active ? chip(t('uActive'), 'on') : chip(t('uOff'), 'off')),
         h('div', { class: 'muted' }, u.username, ' · ', h('span', { dir: 'ltr' }, u.email), ' · ', (u.role === 'admin' ? t('admin') : t('manager')), ' · ', t('uLast') + ': ', u.last_sign_in_at ? fmtDate(u.last_sign_in_at) : t('never'))),
@@ -1395,7 +1406,7 @@ async function viewPlanGrid(plan, header) {
   const exportX = () => {
     const header = [t('cCode'), t('cName'), ...days.map((d) => dayName(wday(d)) + ' ' + fmtDate(d).slice(0, 5)), t('schTotal')];
     const rows = emps.map((e) => { let sum = 0; const cs = days.map((d) => { const v = cells.get(key(e.id, d)); if (!v) return ''; if (v.off) return t('schOff'); sum += shiftHours(v.start, v.end); const sh = shifts.find((x) => x.id === v.shift_id); return (sh ? nm(sh) + ' ' : '') + v.start + '-' + v.end; }); return [e.code, e.full_name, ...cs, r2(sum)]; });
-    xlsxWrite([{ name: t('schTitle'), rows: [[planTitle(plan, depts)], [monthLabel(planMonth(plan)) + ' · ' + fmtDate(f.from) + ' - ' + fmtDate(f.to)], [], header, ...rows], widths: [8, 26, ...days.map(() => 18), 10] }], (L() ? 'weekly-plan_' : 'خطة-الأسبوع_') + bName(S.branches.find((b) => String(b.id) === f.branch)).replace(/[\[\]\s]+/g, '-') + '_' + f.from + '_' + f.to + '.xlsx');
+    xlsxWrite([{ name: monthLabel(planMonth(plan)), rows: [header, ...rows], widths: [8, 26, ...days.map(() => 18), 10] }], (L() ? 'weekly-plan_' : 'خطة-الأسبوع_') + bName(S.branches.find((b) => String(b.id) === f.branch)).replace(/[\[\]\s]+/g, '-') + '_' + f.from + '_' + f.to + '.xlsx');
   };
   // الأحداث
   deptSel.addEventListener('change', () => { f.dept = deptSel.value; fillFilters(); load(); });
@@ -1406,7 +1417,7 @@ async function viewPlanGrid(plan, header) {
     header(editable ? saveBtn : null, exportX, dirtyCount),
     editable ? null : h('div', { class: 'box ok no-print' }, plan.status === 'approved' && can('manage_schedules') ? t('plLocked') : t('schReadOnly')),
     h('div', { class: 'card no-print', style: 'display:flex;flex-direction:column;gap:12px' },
-      h('div', { class: 'grid' }, plan.department_id ? null : field(t('schDept'), deptSel), field(t('schEmp'), empSel)),
+      h('div', { class: 'grid' }, plan.department_id ? null : field(t('schDept'), deptSel), field(t('schEmp'), searchable(empSel))),
       editable ? h('div', { class: 'row' }, h('span', { class: 'muted' }, t('schFill')), h('div', { style: 'min-width:200px' }, fillSel), h('button', { class: 'btn2 sm', type: 'button', onClick: fillEmpty }, t('schFillBtn') + ' (' + t('schRestOff') + ')'), h('button', { class: 'btn2 sm', type: 'button', onClick: copyPrev }, t('schCopy'))) : null),
     h('div', { class: 'print-only' }, h('h2', null, planTitle(plan, depts)), h('div', null, monthLabel(planMonth(plan)) + ' · ' + fmtDate(f.from) + ' - ' + fmtDate(f.to))),
     dirtyNote, gridBox].filter(Boolean));
@@ -1420,11 +1431,11 @@ function repTabs() {
     h('button', { type: 'button', role: 'tab', class: 'pill' + (tab === v ? ' on' : ''), 'aria-selected': tab === v ? 'true' : 'false', onClick: () => { S.cache.repTab = v; render(); } }, l)));
 }
 async function reportSummary(mKey) {
-  const f = S.cache.rep || (S.cache.rep = { branch: isAdmin() ? '' : String(S.profile.branch_id) });
+  const f = S.cache.rep || (S.cache.rep = { branch: multiBr() ? '' : String((S.branches[0] || {}).id) });
   f.month = mKey;
-  if (!isAdmin()) f.branch = String(S.profile.branch_id);
+  if (!multiBr()) f.branch = String((S.branches[0] || {}).id);
   const monthInp = { value: mKey, addEventListener() {} };
-  const brSel = isAdmin() ? sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('repBranch') }) : null;
+  const brSel = multiBr() ? sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('repBranch') }) : null;
   const box = h('div', { style: 'display:flex;flex-direction:column;gap:12px' });
   let data = { rows: [], details: [], snap: null };
   const cols = BUCKETS.concat(['pending']);
@@ -1457,20 +1468,20 @@ async function reportSummary(mKey) {
         pend ? h('div', { class: 'box warn' }, t('repPending', { n: pend })) : null,
         h('div', { class: 'card scroll', style: 'padding:0' }, h('table', { class: 'report', style: 'min-width:' + (300 + shownCols.length * 95) + 'px' },
           h('thead', null, h('tr', null, h('th', null, t('cCode')), h('th', null, t('cName')), h('th', null, t('cBranch')), shownCols.map((c) => h('th', null, t('b' + c))))),
-          h('tbody', null, rows.length ? rows.map((r) => h('tr', null, h('td', null, r.code), h('td', { style: 'font-weight:600' }, r.name), h('td', null, r.branch),
+          h('tbody', null, rows.length ? rows.slice((f.page || 0) * PAGE, (f.page || 0) * PAGE + PAGE).map((r) => h('tr', null, h('td', null, r.code), h('td', { style: 'font-weight:600' }, r.name), h('td', null, r.branch),
             shownCols.map((c) => h('td', { class: 'num' + (r.diff[c] ? ' diff' : ''), title: r.diff[c] ? t('nowVal') + r.live[c] : null }, r.v[c] ? r.v[c] : '—')))) : h('tr', null, h('td', { colspan: String(3 + shownCols.length), class: 'muted', style: 'text-align:center;padding:24px' }, t('noRows')))),
-          h('tfoot', null, h('tr', null, h('td', { colspan: '3' }, t('total')), shownCols.map((c) => h('td', { class: 'num' }, tot[c] || '—'))))))].filter(Boolean));
+          h('tfoot', null, h('tr', null, h('td', { colspan: '3' }, t('total')), shownCols.map((c) => h('td', { class: 'num' }, tot[c] || '—')))))), pager(rows.length, f.page || 0, (p) => { f.page = p; load(); })].filter(Boolean));
     } catch (ex) { box.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)); }
   };
   const exportX = () => {
     const brName = f.branch ? bName(S.branches.find((b) => String(b.id) === f.branch)) : t('allBranches');
-    const head = [[t('repTitle') + ' — ' + monthLabel(f.month) + ' (' + rangeLabel(f.month) + ')'], [t('repBranch') + ': ' + brName], [t('repGen') + ': ' + nowStamp()], data.snap ? [t('repSnap', { d: fmtDate(data.snap.closed_at) })] : [t('repLive')], []];
     const sumRows = [[t('cCode'), t('cName'), t('cBranch'), ...cols.map((c) => t('b' + c))], ...data.rows.map((r) => [r.code, r.name, r.branch, ...cols.map((c) => r.v[c] || 0)]),
       [t('total'), '', '', ...cols.map((c) => r2(data.rows.reduce((s, r) => s + Number(r.v[c] || 0), 0)))]];
     const st = { pending: t('fsPending'), clarify: t('fsClarify'), approved: t('fsApproved'), rejected: t('fsRejected') };
     const detRows = [[t('schFrom'), t('schTo'), t('cCode'), t('cName'), t('cBranch'), t('cEvent'), t('fDetail'), t('cSug'), t('cFinal'), t('unit'), t('cStatus'), t('cNotes')],
       ...data.details.map((r) => [fmtDate(r.date_from), fmtDate(r.date_to), r.employee_code, r.employee_name, L() ? r.branch_name_en || r.branch_name : r.branch_name, L() ? r.event_type_name_en || r.event_type_name : r.event_type_name, (L() ? r.detail_name_en || r.detail_name : r.detail_name) || '', r.suggested != null ? Number(r.suggested) : '', r.status === 'approved' && r.final != null ? Number(r.final) : '', unitName(r.unit), st[r.status], [r.manager_notes, r.review_note].filter(Boolean).join(' | ')])];
-    xlsxWrite([{ name: t('shSummary'), rows: head.concat(sumRows), widths: [8, 26, 14, ...cols.map(() => 13)] }, { name: t('shDetails'), rows: detRows, widths: [11, 11, 8, 24, 14, 22, 18, 9, 11, 7, 13, 30] }],
+    const colors = {}; cols.forEach((c, k) => { if (c[0] === 'd') colors[k + 3] = 'minus'; else if (c[0] === 'e') colors[k + 3] = 'plus'; });
+    xlsxWrite([{ name: t('shSummary'), rows: sumRows, total: true, colors, widths: [8, 26, 14, ...cols.map(() => 13)] }, { name: t('shDetails'), rows: detRows, widths: [11, 11, 8, 24, 14, 22, 18, 9, 11, 7, 13, 30] }],
       (L() ? 'monthly-report_' : 'التقرير-الشهري_') + f.month + '_' + (f.branch ? brName.replace(/[\[\]\s]+/g, '-') : (L() ? 'all-branches' : 'كل-الفروع')) + '.xlsx');
   };
   monthInp.addEventListener('change', load); if (brSel) brSel.addEventListener('change', load);
@@ -1488,7 +1499,7 @@ async function reportSummary(mKey) {
 const TBL = { ar: { events: 'الأحداث', employees: 'الموظفون', employee_salary: 'الرواتب', profiles: 'المستخدمون', branches: 'الفروع', departments: 'الأقسام', event_types: 'أنواع الأحداث', event_details: 'التفاصيل', periods: 'فترات التسجيل', settings: 'الإعدادات', schedules: 'خطة الأسبوع', shift_templates: 'الورديات', holidays: 'العطلات', employment_periods: 'فترات العمل', employee_transfers: 'التنقلات', employee_branches: 'الفروع الإضافية', leave_entitlements: 'أرصدة الإجازات' } };
 /* ---------- إضافات الإعدادات ---------- */
 async function settingsExtras(wrap) {
-  wrap.append(cycleSettingsCard());
+  wrap.append(cycleSettingsCard(), await windowsCard());
   const [shifts, holidays] = await Promise.all([q(sb.from('shift_templates').select('*').order('sort')), q(sb.from('holidays').select('*').order('day'))]);
   const run = async (p) => { try { await q(p); toast(t('saved')); render(); } catch (ex) { fail(ex); } };
   const sAr = inp({ type: 'text' }), sEn = inp({ type: 'text', dir: 'ltr' }), sA = inp({ type: 'time', value: '09:00' }), sB = inp({ type: 'time', value: '17:00' });
@@ -1520,6 +1531,7 @@ async function fullBackup() {
     sheets.push({ name: tb, rows: [cols, ...all.map((r) => cols.map((c) => (r[c] !== null && typeof r[c] === 'object' ? JSON.stringify(r[c]) : r[c])))] });
   }
   const d = new Date();
+  sheets.forEach((x) => (x.plain = true));
   xlsxWrite(sheets, 'hr-backup_' + today() + '_' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + '.xlsx');
 }
 
@@ -1560,12 +1572,6 @@ const PERM_GROUPS = [
   ['pgSched', [['view_schedule', 'pViewSched'], ['manage_schedules', 'pSched']]],
   ['pgRep', [['view_reports', 'pRep']]]
 ];
-const canEvents = () => isAdmin() || can('register_events') || can('edit_events') || can('approve_events');
-const canSched = () => can('view_schedule') || can('manage_schedules');
-const ROUTE_OK = {
-  register: () => can('register_events') || (S.param && S.param !== 'new' && (can('edit_events'))),
-  events: canEvents, event: canEvents, schedule: canSched, plan: canSched, report: () => can('view_reports'), employees: () => can('view_employees'), employee: () => can('view_employees'), reports: () => can('view_reports')
-};
 async function refreshProfile() {
   try {
     const id = S.profile.id;
@@ -1575,18 +1581,6 @@ async function refreshProfile() {
     S.profile = p;
   } catch (e) { /* الشبكة: نكمل بالبيانات الحالية */ }
   return true;
-}
-
-function permEditor(u, others, save) {
-  const set = new Set(u.perms || []);
-  const boxes = PERM_GROUPS.map(([g, list]) => h('div', { class: 'permgrp' }, h('div', { class: 'permgrp-h' }, t(g)),
-    h('div', { class: 'row' }, list.map(([p, k]) => h('label', { class: 'check' },
-      h('input', { type: 'checkbox', checked: set.has(p), 'data-perm': p, onChange: (ev) => { if (ev.target.checked) set.add(p); else set.delete(p); u.perms = [...set]; save(u.perms, false); } }), t(k))))));
-  const src = others.filter((x) => x.role === 'manager' && x.id !== u.id);
-  const srcSel = src.length ? sel(src.map((x) => [x.id, x.full_name]), src[0].id, { 'aria-label': t('copyFrom') }) : null;
-  return h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, h('span', { class: 'lbl', style: 'margin:0' }, t('perms')), h('div', { class: 'permwrap' }, boxes),
-    srcSel ? h('div', { class: 'row' }, h('span', { class: 'muted' }, t('copyFrom')), h('div', { style: 'min-width:200px' }, srcSel),
-      h('button', { class: 'btn2 sm', type: 'button', onClick: () => { const s2 = others.find((x) => x.id === srcSel.value); u.perms = [...(s2.perms || [])]; save(u.perms, true, t('copied')); } }, t('copyBtn'))) : null);
 }
 
 /* ---------- كارت رصيد الإجازات ---------- */
@@ -1632,10 +1626,10 @@ function balanceCard(empId) {
 
 /* ---------- التقرير اليومي ---------- */
 function dailyReport(mKey) {
-  const f = S.cache.daily || (S.cache.daily = { month: mKey, branch: isAdmin() ? '' : String(S.profile.branch_id), status: '', type: '', emp: '' });
-  f.month = mKey; if (!isAdmin()) f.branch = String(S.profile.branch_id);
+  const f = S.cache.daily || (S.cache.daily = { month: mKey, branch: multiBr() ? '' : String((S.branches[0] || {}).id), status: '', type: '', emp: '', page: 0 });
+  f.month = mKey; if (!multiBr()) f.branch = String((S.branches[0] || {}).id);
   const monthInp = { value: mKey, addEventListener() {} };
-  const brSel = isAdmin() ? sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('repBranch') }) : null;
+  const brSel = multiBr() ? sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('repBranch') }) : null;
   const stSel = sel([['', t('allStatuses')], ['approved', t('fsApproved')], ['pending', t('fsPending')], ['clarify', t('fsClarify')], ['rejected', t('fsRejected')]], f.status, { 'aria-label': t('cStatus') });
   const tySel = h('select', { class: 'inp', 'aria-label': t('cEvent') });
   const empSel = h('select', { class: 'inp', 'aria-label': t('fEmployee') });
@@ -1661,16 +1655,25 @@ function dailyReport(mKey) {
     const body = [];
     days().forEach(([d, list]) => {
       body.push(h('tr', { class: 'grp' }, h('td', { colspan: String(cols) }, dayName(wday(d)) + ' ' + fmtDate(d) + ' — ' + t('dayEvents', { n: list.length }))));
-      list.forEach((r) => body.push(h('tr', null, h('td', { style: 'white-space:nowrap' }, fmtDate(r.date_from) + (r.date_to !== r.date_from ? ' - ' + fmtDate(r.date_to) : '')), h('td', null, r.employee_code), h('td', { style: 'font-weight:600' }, r.employee_name),
+      list.forEach((r) => body.push(rowLink(h('tr', null, h('td', { style: 'white-space:nowrap' }, fmtDate(r.date_from) + (r.date_to !== r.date_from ? ' - ' + fmtDate(r.date_to) : '')), h('td', null, r.employee_code), h('td', { style: 'font-weight:600' }, r.employee_name),
         showBr ? h('td', null, brN(r)) : null, h('td', null, tyName(r)), h('td', null, dtName(r) || '—'), h('td', { dir: 'ltr', style: 'white-space:nowrap' }, timeTxt(r) || '—'),
         h('td', { class: 'num' }, r.suggested != null ? Number(r.suggested) : '—'), h('td', { class: 'num' }, finTxt(r) === '' ? '—' : finTxt(r)), h('td', null, unitName(r.unit)), h('td', null, statusChip(r.status)),
-        h('td', { class: 'muted', style: 'max-width:240px' }, [r.manager_notes, r.review_note].filter(Boolean).join(' | ') || '—'))));
+        h('td', { class: 'muted', style: 'max-width:240px' }, [r.manager_notes, r.review_note].filter(Boolean).join(' | ') || '—')), '#event/' + r.id)));
     });
-    box.replaceChildren(h('div', { class: 'muted' }, t('count') + ': ' + rows.length),
+    box.replaceChildren(h('div', { class: 'muted' }, t('count') + ': ' + total),
       h('div', { class: 'card scroll', style: 'padding:0' }, h('table', { class: 'report', style: 'min-width:1100px' },
         h('thead', null, h('tr', null, h('th', null, t('cDate')), h('th', null, t('cCode')), h('th', null, t('cName')), showBr ? h('th', null, t('cBranch')) : null, h('th', null, t('cEvent')), h('th', null, t('fDetail')), h('th', null, t('cTime')),
           h('th', null, t('cSug')), h('th', null, t('cFinal')), h('th', null, t('unit')), h('th', null, t('cStatus')), h('th', null, t('cNotes')))),
-        h('tbody', null, body))));
+        h('tbody', null, body))), pager(total, f.page || 0, (p) => { f.page = p; keepPage = true; load(); window.scrollTo(0, 0); }));
+  };
+  let total = 0, keepPage = true;
+  const buildQ = (cnt) => {
+    let qq = sb.from('v_events').select('*', cnt ? { count: 'exact' } : undefined).gte('date_from', bounds(f.month).s).lte('date_from', bounds(f.month).e).order('date_from').order('employee_code').order('id');
+    if (f.branch) qq = qq.eq('branch_id', Number(f.branch));
+    if (f.status) qq = qq.eq('status', f.status);
+    if (f.type) qq = qq.eq('event_type_id', Number(f.type));
+    if (f.emp) qq = qq.eq('employee_id', Number(f.emp));
+    return qq;
   };
   const load = async () => {
     f.month = monthInp.value; if (brSel) f.branch = brSel.value; f.status = stSel.value; f.type = tySel.value; f.emp = empSel.value;
@@ -1679,35 +1682,30 @@ function dailyReport(mKey) {
     try {
       if (!types.length) [types, emps] = await Promise.all([q(sb.from('event_types').select('id,name,name_en').order('sort')), q(sb.from('employees').select('id,code,full_name,primary_branch_id'))]);
       fillSelects();
-      let qq = sb.from('v_events').select('*').gte('date_from', bounds(f.month).s).lte('date_from', bounds(f.month).e).order('date_from').order('employee_code').order('id');
-      if (f.branch) qq = qq.eq('branch_id', Number(f.branch));
-      if (f.status) qq = qq.eq('status', f.status);
-      if (f.type) qq = qq.eq('event_type_id', Number(f.type));
-      if (f.emp) qq = qq.eq('employee_id', Number(f.emp));
-      rows = await q(qq);
-      rows.sort((a, b) => (a.date_from < b.date_from ? -1 : a.date_from > b.date_from ? 1 : cmpCode(a.employee_code, b.employee_code) || a.id - b.id));
+      if (!keepPage) f.page = 0; keepPage = false;
+      const my = (S.dSeq = (S.dSeq || 0) + 1);
+      const res = await buildQ(true).range((f.page || 0) * PAGE, (f.page || 0) * PAGE + PAGE - 1); if (res.error) throw res.error;
+      if (my !== S.dSeq) return;
+      rows = res.data; total = res.count || 0;
       draw();
     } catch (ex) { box.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)); }
   };
-  const exportX = () => {
+  const exportX = async () => {
     const brName = f.branch ? bName(S.branches.find((b) => String(b.id) === f.branch)) : t('allBranches');
-    const head = [[t('repTabDaily') + ' — ' + monthLabel(f.month) + ' (' + rangeLabel(f.month) + ')'], [t('repBranch') + ': ' + brName + (f.status ? ' · ' + stName(f.status) : '')], [t('repGen') + ': ' + nowStamp()], []];
+    const all = await fetchAll(() => buildQ(false));
     const hdr = [t('cDate'), t('cDay'), t('cCode'), t('cName'), t('cBranch'), t('cEvent'), t('fDetail'), t('cTime'), t('cSug'), t('cFinal'), t('unit'), t('cStatus'), t('cNotes')];
-    const out = [];
-    days().forEach(([d, list]) => {
-      list.forEach((r) => out.push([fmtDate(r.date_from) + (r.date_to !== r.date_from ? ' - ' + fmtDate(r.date_to) : ''), dayName(wday(d)), r.employee_code, r.employee_name, brN(r), tyName(r), dtName(r), timeTxt(r),
-        r.suggested != null ? Number(r.suggested) : '', finTxt(r), unitName(r.unit), stName(r.status), [r.manager_notes, r.review_note].filter(Boolean).join(' | ')]));
-    });
-    xlsxWrite([{ name: t('shDaily'), rows: head.concat([hdr], out), widths: [14, 10, 8, 24, 14, 22, 18, 13, 9, 11, 7, 13, 34] }],
+    const out = all.map((r) => [fmtDate(r.date_from) + (r.date_to !== r.date_from ? ' - ' + fmtDate(r.date_to) : ''), dayName(wday(r.date_from)), r.employee_code, r.employee_name, brN(r), tyName(r), dtName(r), timeTxt(r),
+      r.suggested != null ? Number(r.suggested) : '', finTxt(r), unitName(r.unit), stName(r.status), [r.manager_notes, r.review_note].filter(Boolean).join(' | ')]);
+    xlsxWrite([{ name: monthLabel(f.month), rows: [hdr, ...out], widths: [14, 10, 8, 24, 14, 22, 18, 13, 9, 11, 7, 13, 34] }],
       (L() ? 'daily-events_' : 'الأحداث-اليومية_') + f.month + '_' + (f.branch ? brName.replace(/[\[\]\s]+/g, '-') : (L() ? 'all-branches' : 'كل-الفروع')) + '.xlsx');
   };
-  [monthInp, stSel, tySel, empSel].forEach((x) => x.addEventListener('change', load));
-  if (brSel) brSel.addEventListener('change', () => { f.emp = ''; empSel.value = ''; load(); });
+  [monthInp, stSel, tySel, empSel].forEach((x) => x.addEventListener('change', () => { keepPage = false; load(); }));
+  if (brSel) brSel.addEventListener('change', () => { f.emp = ''; empSel.value = ''; keepPage = false; load(); });
   load();
   return h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     h('div', { class: 'between' }, h('div', { class: 'muted' }, t('dailySub')),
       h('div', { class: 'row no-print' }, h('button', { class: 'btn2', type: 'button', onClick: exportX }, t('repExcel')), h('button', { class: 'btn2', type: 'button', onClick: () => window.print() }, t('repPrint')))),
-    h('div', { class: 'card no-print' }, h('div', { class: 'grid' }, brSel ? field(t('repBranch'), brSel) : null, field(t('cStatus'), stSel), field(t('cEvent'), tySel), field(t('fEmployee'), empSel))),
+    h('div', { class: 'card no-print' }, h('div', { class: 'grid' }, brSel ? field(t('repBranch'), brSel) : null, field(t('cStatus'), stSel), field(t('cEvent'), tySel), field(t('fEmployee'), searchable(empSel)))),
     h('div', { class: 'print-only' }, h('h2', { style: 'margin:0' }, 'NoVoDux Academy — ' + t('repTabDaily') + ' ' + monthLabel(mKey) + ' (' + rangeLabel(mKey) + ')')),
     box);
 }
@@ -1807,30 +1805,6 @@ function signed(cat, val, unit) {
   return h('span', null, v + ' ' + u);
 }
 
-/* ---------- الإطار: روابط + بحث سريع + تنبيهات ---------- */
-function shell(content) {
-  const items = [['home', t('nHome')]];
-  if (can('approve_events')) items.push(['events', t('nReview'), S.pendingCount]);
-  if (can('register_events')) items.push(['register', t('nReg')]);
-  if (!can('approve_events') && canEvents()) items.push(['events', t('nEvents'), S.pendingCount]);
-  if (canSched()) items.push(['schedule', t('nSchedule')]);
-  if (can('view_employees')) items.push(['employees', t('nEmployees')]);
-  if (can('view_reports')) items.push(['reports', t('nReports')]);
-  if (isAdmin()) items.push(['import', t('nImport')], ['users', t('nUsers')], ['audit', t('nAudit')], ['settings', t('nSettings')]);
-  items.push(['account', t('nAccount')]);
-  const sect = { plan: 'schedule', report: 'reports', event: 'events', employee: 'employees' }[S.route] || S.route;
-  const myBranch = S.branches.find((b) => b.id === S.profile.branch_id);
-  return h('div', null,
-    h('header', { class: 'top' },
-      h('div', { class: 'row', style: 'gap:12px;flex-wrap:nowrap;min-width:0' }, h('a', { href: '#home', style: 'display:flex' }, h('img', { src: LOGO, alt: 'NoVoDux Academy', class: 'brand-logo' })),
-        h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name' }, 'NoVoDux Academy'), h('div', { class: 'brand-sub' }, t('app') + ' · ' + S.profile.full_name + ' · ' + (isAdmin() ? t('admin') : t('manager') + ' ' + bName(myBranch))))),
-      can('view_employees') ? quickSearch() : null,
-      h('div', { class: 'row' }, chromeButtons(), h('button', { class: 'btn2 sm', type: 'button', onClick: async () => { await sb.auth.signOut(); S.session = null; S.profile = null; S.cache = {}; location.hash = ''; render(); } }, t('logout')))),
-    h('div', { class: 'layout' },
-      h('nav', { class: 'side', 'aria-label': 'menu' },
-        items.map(([r, label, badge]) => h('a', { class: 'nav-btn' + (sect === r ? ' active' : ''), href: '#' + r, 'aria-current': sect === r ? 'page' : null }, h('span', null, label), badge ? h('span', { class: 'badge' }, badge) : null))),
-      h('main', null, content)));
-}
 function quickSearch() {
   const list = h('datalist', { id: 'qs-list' });
   const box = inp({ type: 'search', list: 'qs-list', placeholder: t('qsPh'), 'aria-label': t('qsPh'), class: 'inp qs' });
@@ -1850,7 +1824,7 @@ async function viewHome() {
     q(sb.from('employees').select('id,primary_branch_id,status')), q(sb.from('event_types').select('id,is_active')), q(sb.from('periods').select('month,is_open'))]);
   const active = emps.filter((e) => e.status === 'active');
   const openM = periods.filter((p) => p.is_open).map((p) => p.month.slice(0, 7)).sort();
-  const visibleBranches = S.branches.filter((b) => isAdmin() || b.id === S.profile.branch_id);
+  const visibleBranches = S.branches;
   const evc = canEvents() ? await q(sb.from('events').select('status').in('status', ['pending', 'clarify'])) : [];
   const evLink = (status) => { S.cache.evf = Object.assign(S.cache.evf || {}, { status, month: '', branch: '', type: '', text: '' }); };
   const kpi = (label, value, sub, href, before) => {
@@ -1869,7 +1843,7 @@ async function viewHome() {
       kpi(t('hActive'), active.length, null, can('view_employees') ? '#employees' : null, () => { S.cache.empFilter = Object.assign(S.cache.empFilter || {}, { branch: '', status: 'active', text: '' }); }),
       isAdmin() ? kpi(t('hBranches'), S.branches.filter((b) => b.is_active).length, null, '#settings') : null,
       kpi(t('hTypes'), types.filter((x) => x.is_active).length, null, isAdmin() ? '#settings' : null),
-      kpi(t('hOpen'), openM.length, openM.map(monthLabel).join(' · '), can('view_reports') ? '#reports' : (isAdmin() ? '#settings' : null))),
+      kpi(t('hOpenW'), (S.windows || []).filter((w) => w.date_to >= today()).length, (S.windows || []).filter((w) => w.date_to >= today()).map((w) => fmtDate(w.date_from) + ' – ' + fmtDate(w.date_to)).join(' · '), isAdmin() ? '#settings' : null)),
     h('div', { class: 'card' }, h('h2', null, t('hByBranch')),
       h('div', { class: 'grid' }, visibleBranches.map((b) => {
         const body = [h('div', { style: 'font-weight:700' }, bName(b), ' ', b.is_active ? null : chip(t('sClosedTxt'), 'off')), h('div', { class: 'muted' }, active.filter((e) => e.primary_branch_id === b.id).length + ' ' + t('stActive'))];
@@ -1894,14 +1868,15 @@ async function viewEmployees() {
       && (!f.branch || String(e.primary_branch_id) === f.branch) && (f.status === 'all' || e.status === f.status));
     rows.sort((a, b) => (st.key === 'code' ? cmpCode(a.code, b.code) : cmpAny(val(a, st.key), val(b, st.key))) * st.dir || cmpCode(a.code, b.code));
     countEl.textContent = t('count') + ': ' + rows.length;
+    f.page = Math.min(f.page || 0, Math.max(0, Math.ceil(rows.length / PAGE) - 1)); const pageRows = rows.slice(f.page * PAGE, f.page * PAGE + PAGE);
     const head = h('tr', null, [['code', t('cCode')], ['name', t('cName')], ['branch', t('cBranch')], ['dept', t('cDept')], ['job', t('cJob')], ['hire', t('cHire')], ['status', t('cStatus')]].map(([k, l]) => sortHead(l, k, st, draw)));
     tableBox.replaceChildren(h('div', { class: 'card scroll', style: 'padding:0' }, h('table', { style: 'min-width:860px' }, h('thead', null, head),
-      h('tbody', null, rows.length ? rows.map((e) => rowLink(h('tr', null, h('td', null, e.code), h('td', { style: 'font-weight:600' }, link('#employee/' + e.id, null, e.full_name)), h('td', null, brN(e.primary_branch_id)),
+      h('tbody', null, rows.length ? pageRows.map((e) => rowLink(h('tr', null, h('td', null, e.code), h('td', { style: 'font-weight:600' }, link('#employee/' + e.id, null, e.full_name)), h('td', null, brN(e.primary_branch_id)),
         h('td', null, deptN(e.department_id)), h('td', null, e.job_title), h('td', null, fmtDate(e.hire_date)), h('td', null, e.status === 'active' ? chip(t('stActive'), 'on') : chip(t('stTerm'), 'off'))), '#employee/' + e.id))
-        : h('tr', null, h('td', { colspan: '7', class: 'muted', style: 'text-align:center;padding:24px' }, t('noRows')))))));
+        : h('tr', null, h('td', { colspan: '7', class: 'muted', style: 'text-align:center;padding:24px' }, t('noRows')))))), pager(rows.length, f.page, (p) => { f.page = p; draw(); window.scrollTo(0, 0); }));
   };
-  const search = inp({ type: 'search', placeholder: t('empSearch'), value: f.text, 'aria-label': t('empSearch'), onInput: (e) => { f.text = e.target.value; draw(); } });
-  const brSel = sel([['', t('allBranches')], ...S.branches.filter((b) => isAdmin() || b.id === S.profile.branch_id).map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('cBranch'), onChange: (e) => { f.branch = e.target.value; draw(); } });
+  const search = inp({ type: 'search', placeholder: t('empSearch'), value: f.text, 'aria-label': t('empSearch'), onInput: (e) => { f.text = e.target.value; f.page = 0; draw(); } });
+  const brSel = sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('cBranch'), onChange: (e) => { f.branch = e.target.value; f.page = 0; draw(); } });
   const stPills = h('div', { class: 'pills' });
   const drawPills = () => stPills.replaceChildren(...[['active', t('stActive')], ['terminated', t('stTerm')], ['all', t('stAll')]].map(([v, l]) => h('button', { type: 'button', class: 'pill' + (f.status === v ? ' on' : ''), 'aria-pressed': f.status === v ? 'true' : 'false', onClick: () => { f.status = v; drawPills(); draw(); } }, l)));
   const exportX = () => xlsxWrite([{ name: t('nEmployees'), rows: [[t('cCode'), t('cName'), t('cBranch'), t('cDept'), t('cJob'), t('cHire'), t('cStatus')],
@@ -1944,11 +1919,11 @@ async function viewSchedule() {
     })) : h('div', { class: 'card muted' }, t('plEmpty')));
   };
   const mSel = sel([['', t('plAllMonths')], ...months.map((m) => [m, monthLabel(m)])], f.month, { 'aria-label': t('plMonth'), onChange: (e) => { f.month = e.target.value; draw(); } });
-  const bSel = isAdmin() ? sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('cBranch'), onChange: (e) => { f.branch = e.target.value; draw(); } }) : null;
+  const bSel = multiBr() ? sel([['', t('allBranches')], ...S.branches.map((b) => [b.id, bName(b)])], f.branch, { 'aria-label': t('cBranch'), onChange: (e) => { f.branch = e.target.value; draw(); } }) : null;
   const creator = h('div');
   const openCreate = () => {
-    const c = S.cache.plNew || (S.cache.plNew = { month: cycleKey(today()), branch: String(isAdmin() ? ((S.branches.find((b) => b.is_active) || {}).id || '') : S.profile.branch_id), dept: '', from: '', to: '' });
-    const brS = isAdmin() ? sel(S.branches.filter((b) => b.is_active).map((b) => [b.id, bName(b)]), c.branch, { 'aria-label': t('cBranch') }) : null;
+    const c = S.cache.plNew || (S.cache.plNew = { month: cycleKey(today()), branch: String((S.branches.find((b) => b.is_active) || S.branches[0] || {}).id || ''), dept: '', from: '', to: '' });
+    const brS = multiBr() ? sel(S.branches.filter((b) => b.is_active).map((b) => [b.id, bName(b)]), c.branch, { 'aria-label': t('cBranch') }) : null;
     const dS = h('select', { class: 'inp', 'aria-label': t('plDept') });
     const fillD = () => dS.replaceChildren(h('option', { value: '' }, t('plAllDepts')), ...depts.filter((d) => String(d.branch_id) === String(c.branch) && d.is_active).map((d) => h('option', { value: d.id, selected: String(d.id) === c.dept }, nm(d))));
     const mI = inp({ type: 'month', value: c.month, 'aria-label': t('plMonth') });
@@ -1979,11 +1954,11 @@ async function viewSchedule() {
       h('div', null, h('button', { class: 'btn', type: 'button', onClick: (e) => go2(e.currentTarget) }, t('plCreate')))));
     S.cache.plNewOpen = true;
   };
-  if (S.cache.plNewOpen && can('manage_schedules')) openCreate();
+  if (S.cache.plNewOpen && can('create_plans')) openCreate();
   draw();
   return h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     h('div', { class: 'between' }, h('div', null, h('h1', null, t('plTitle')), h('div', { class: 'muted', style: 'margin-top:4px' }, t('plSub'))),
-      can('manage_schedules') ? h('button', { class: 'btn', type: 'button', onClick: openCreate }, t('plNew')) : null),
+      can('create_plans') ? h('button', { class: 'btn', type: 'button', onClick: openCreate }, t('plNew')) : null),
     creator,
     h('div', { class: 'row' }, h('div', { style: 'min-width:200px' }, mSel), bSel ? h('div', { style: 'min-width:200px' }, bSel) : null),
     listBox);
@@ -2016,9 +1991,9 @@ async function viewPlan() {
       h('div', { class: 'no-print' }, link('#schedule', null, '← ' + t('plBack'))),
       h('div', { class: 'between' }, h('div', null, h('h1', null, t('schTitle')), h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { style: 'font-weight:700' }, planTitle(plan, depts)), planStatusChip(plan))),
         h('div', { class: 'row no-print' }, h('button', { class: 'btn2', type: 'button', onClick: exportX }, t('schExcel')), h('button', { class: 'btn2', type: 'button', onClick: () => window.print() }, t('schPrint')),
-          can('manage_schedules') ? h('button', { class: 'btn2', type: 'button', onClick: openCopy }, t('plCopy')) : null,
+          can('create_plans') ? h('button', { class: 'btn2', type: 'button', onClick: openCopy }, t('plCopy')) : null,
           isAdmin() ? h('button', { class: 'btn2', type: 'button', onClick: () => setStatus(plan.status === 'approved' ? 'draft' : 'approved') }, plan.status === 'approved' ? t('plUnapprove') : t('plApprove')) : null,
-          (isAdmin() || (can('manage_schedules') && plan.status === 'draft')) ? h('button', { class: 'btnd', type: 'button', onClick: del }, t('plDelete')) : null,
+          (isAdmin() || (can('delete_plans') && plan.status === 'draft')) ? h('button', { class: 'btnd', type: 'button', onClick: del }, t('plDelete')) : null,
           saveBtn)),
       copyBox);
   };
@@ -2083,11 +2058,13 @@ async function viewEvent() {
   }
   if (isAdmin() && r.status === 'approved') actions.push(h('button', { class: 'btn2 sm', type: 'button', onClick: () => { const v = prompt(t('editFinalAsk'), r.final); if (v === null || v.trim() === '' || isNaN(Number(v))) return; act({ final: Number(v) }, t('saved')); } }, t('editFinal')));
   if (open && (isAdmin() || can('edit_events'))) actions.push(link('#register/' + id, { class: 'btn2 sm' }, t('editBtn')));
-  if (isAdmin()) actions.push(h('button', { class: 'btnd sm', type: 'button', onClick: async () => { if (!confirm(t('confirmDelEv'))) return; try { await q(sb.from('events').delete().eq('id', id)); toast(t('delOk')); go('events'); } catch (ex) { fail(ex); } } }, t('delBtn')));
+  if (can('delete_events')) actions.push(h('button', { class: 'btnd sm', type: 'button', onClick: async () => { if (!confirm(t('confirmDelEv'))) return; try { await q(sb.from('events').delete().eq('id', id)); toast(t('delOk')); go('events'); } catch (ex) { fail(ex); } } }, t('delBtn')));
   return h('div', { style: 'display:flex;flex-direction:column;gap:16px;max-width:1000px' },
     h('div', { class: 'no-print' }, link('#events', null, '← ' + t('evBack'))),
     h('div', { class: 'between' }, h('div', null, h('h1', null, typeName), h('div', { class: 'row', style: 'margin-top:6px' }, h('span', { style: 'font-weight:700' }, r.employee_name + ' (' + r.employee_code + ')'), statusChip(r.status))),
-      h('div', { class: 'row no-print' }, h('button', { class: 'btn2', type: 'button', onClick: () => window.print() }, t('evPrint')))),
+      h('div', { class: 'row no-print' }, can('register_events') ? h('button', { class: 'btn2', type: 'button', onClick: () => {
+        S.cache.regDraft = { key: 'new', v: { br: String(r.branch_id), emp: String(r.employee_id), type: String(r.event_type_id), det: r.detail_id ? String(r.detail_id) : '', dFrom: r.date_from, dTo: r.date_to, tFrom: r.time_from ? tm(r.time_from) : '', tTo: r.time_to ? tm(r.time_to) : '', sug: r.suggested != null ? String(Number(r.suggested)) : '', notes: r.manager_notes || '' } };
+        toast(t('copyEvDone')); go('register'); } }, t('copyEv')) : null, h('button', { class: 'btn2', type: 'button', onClick: () => window.print() }, t('evPrint')))),
     h('div', { class: 'print-only' }, h('div', { class: 'row' }, h('img', { src: LOGO, alt: '', style: 'width:40px;height:40px' }), h('h2', { style: 'margin:0' }, 'NoVoDux Academy — ' + t('evDetail')))),
     h('div', { class: 'card' }, h('div', { class: 'between', style: 'margin-bottom:10px' }, h('h2', { style: 'margin:0' }, t('evDecision')), h('div', { class: 'big-sign' }, r.status === 'approved' ? signed(r.category, r.final, r.unit) : r.status === 'rejected' ? chip(t('fsRejected'), 'err') : signed(r.category, r.suggested, r.unit))),
       h('div', { class: 'kvgrid' }, kv(t('cSug'), signed(r.category, r.suggested, r.unit)), kv(t('cFinal'), r.status === 'approved' ? signed(r.category, r.final, r.unit) : '—'), kv(t('cStatus'), statusChip(r.status)),
@@ -2182,7 +2159,7 @@ async function viewAudit() {
   const draw = () => {
     const list = rows.slice().sort((a, b) => cmpAny(sortVal(a, st.key), sortVal(b, st.key)) * st.dir || (a.at < b.at ? 1 : -1));
     const head = h('tr', null, sortHead(t('auWhen'), 'at', st, draw), sortHead(t('auWho'), 'user', st, draw), sortHead(t('auTable'), 'tbl', st, draw), sortHead(t('auAction'), 'action', st, draw), h('th', null, t('auSentence')));
-    box.replaceChildren(h('div', { class: 'muted', style: 'margin-bottom:8px' }, t('count') + ': ' + list.length), h('div', { class: 'card scroll', style: 'padding:0' }, h('table', { style: 'min-width:980px' }, h('thead', null, head),
+    box.replaceChildren(h('div', { class: 'muted', style: 'margin-bottom:8px' }, t('count') + ': ' + auTotal), pager(auTotal, f.page || 0, (p) => { f.page = p; load(true); window.scrollTo(0, 0); }), h('div', { class: 'card scroll', style: 'padding:0' }, h('table', { style: 'min-width:980px' }, h('thead', null, head),
       h('tbody', null, list.length ? list.map((r) => {
         const changes = r.action === 'U' && r.changes ? Object.entries(r.changes).filter(([k]) => AU_FIELDS[k] !== null) : [];
         const tr = h('tr', null, h('td', { style: 'white-space:nowrap', dir: 'ltr' }, new Date(r.at).toLocaleString('en-GB')), h('td', null, uName(r.user_id)), h('td', null, r.tbl === 'schedule_plans' ? (L() ? 'Plans' : 'خطط الأسبوع') : tblName(r.tbl)),
@@ -2193,16 +2170,19 @@ async function viewAudit() {
         return tr;
       }) : h('tr', null, h('td', { colspan: '5', class: 'muted', style: 'text-align:center;padding:24px' }, t('auNoRows')))))));
   };
-  const load = async () => {
+  let auTotal = 0;
+  const load = async (keep) => {
+    if (!keep) f.page = 0;
     f.tbl = tSel.value; f.user = uSel.value; f.from = fI.value; f.to = tI.value;
     box.replaceChildren(h('div', { class: 'muted' }, t('loading')));
     try {
-      let qq = sb.from('audit_log').select('*').order('at', { ascending: false }).limit(500);
+      let qq = sb.from('audit_log').select('*', { count: 'exact' }).order('at', { ascending: false });
       if (f.tbl) qq = qq.eq('tbl', f.tbl);
       if (f.user) qq = qq.eq('user_id', f.user);
       if (f.from) qq = qq.gte('at', f.from + 'T00:00:00');
       if (f.to) qq = qq.lt('at', addDays(f.to, 1) + 'T00:00:00');
-      rows = await q(qq);
+      const my = (S.aSeq = (S.aSeq || 0) + 1);
+      const res = await qq.range((f.page || 0) * PAGE, (f.page || 0) * PAGE + PAGE - 1); if (res.error) throw res.error; if (my !== S.aSeq) return; rows = res.data; auTotal = res.count || 0;
       const evIds = [...new Set(rows.filter((r) => r.tbl === 'events').map((r) => Number(r.row_id)))].filter(Boolean);
       const schIds = [...new Set(rows.filter((r) => r.tbl === 'schedules').map((r) => Number(r.row_id)))].filter(Boolean);
       const [evs, schs] = await Promise.all([evIds.length ? q(sb.from('events').select('id,employee_id,event_type_id,date_from').in('id', evIds.slice(0, 300))) : [], schIds.length ? q(sb.from('schedules').select('id,employee_id,work_date').in('id', schIds.slice(0, 300))) : []]);
@@ -2210,8 +2190,8 @@ async function viewAudit() {
       draw();
     } catch (ex) { box.replaceChildren(h('div', { class: 'box err' }, t('errGeneric') + ex.message)); }
   };
-  [tSel, uSel, fI, tI].forEach((x) => x.addEventListener('change', load));
-  load();
+  [tSel, uSel, fI, tI].forEach((x) => x.addEventListener('change', () => load()));
+  load(true);
   return h('div', { style: 'display:flex;flex-direction:column;gap:14px' }, h('div', null, h('h1', null, t('auTitle')), h('div', { class: 'muted', style: 'margin-top:4px' }, t('auSubNew'))),
     h('div', { class: 'card grid' }, field(t('auUser'), uSel), field(t('auTable'), tSel), field(t('auFrom'), fI), field(t('auTo'), tI)), box);
 }
@@ -2248,6 +2228,250 @@ function cycleSettingsCard() {
     h('h2', { style: 'margin:8px 0 0' }, t('sCycleMonths')), h('div', { class: 'muted' }, t('sCycleMonthsNote')),
     h('div', { class: 'scroll' }, h('table', { style: 'min-width:760px' }, h('thead', null, h('tr', null, h('th', null, t('sCycleMonth')), h('th', null, t('plRange')), h('th', null, t('sCycleStart')), h('th', null, t('sCycleEnd')), h('th', null, ''))), h('tbody', null, rowsEls))));
 }
+
+/* ====================== المرحلة 7: صلاحيات بالمستويات والنطاق، أيقونات، بحث، صفحات، Excel منسّق ====================== */
+Object.assign(TX.ar, {
+  nPerms: 'صلاحيات المستخدمين', prTitle: 'صلاحيات المستخدم', prUser: 'المستخدم', prType: 'نوع الصلاحيات', prAdmin: 'مدير النظام (كل الصلاحيات)', prCustom: 'صلاحيات مخصصة',
+  prSave: 'حفظ الصلاحيات', prSaved: 'تم حفظ الصلاحيات والنطاق.', prScope: 'نطاق الوصول', prScopeNote: 'المستخدم يرى ويعمل فقط على ما في نطاقه: فرع كامل، أو قسم في فرع، أو موظفين بعينهم.',
+  prAddScope: '+ إضافة نطاق', prAllDepts: 'كل الأقسام', prAllEmps: 'كل موظفي الاختيار', prNoScope: 'لا يوجد نطاق بعد، فلن يرى المستخدم أي بيانات.', prCopy: 'نسخ الصلاحيات والنطاق من', prPick: 'اختر مستخدمًا',
+  prEditBtn: 'الصلاحيات والنطاق', prSummary: 'الصلاحيات', prScopeSum: 'النطاق', lv1: 'عرض', lv2: 'عرض، إنشاء', lv3: 'عرض، إنشاء، تعديل', lv4: 'عرض، إنشاء، تعديل، حذف',
+  mEvents: 'الأحداث', mReview: 'المراجعة والاعتماد', mEmployees: 'الموظفون', mSalary: 'الرواتب', mLeave: 'أرصدة الإجازات', mPlans: 'خطط الأسبوع', mReports: 'التقارير',
+  prAdminNote: 'مدير النظام يرى كل الفروع ولديه كل الصلاحيات.', prSelf: 'لا يمكنك تغيير صلاحياتك بنفسك.', prDelNote: 'مستوى الحذف في الأحداث يسمح بحذف الأحداث نهائيًا.',
+  srch: 'ابحث بالاسم أو الكود...', pgPrev: 'السابق', pgNext: 'التالي', pgOf: 'صفحة {p} من {n}', navMin: 'تصغير القائمة', navMax: 'توسيع القائمة',
+  copyEv: 'نسخ الحدث', copyEvDone: 'تم نسخ بيانات الحدث إلى نموذج التسجيل. راجعها وغيّر التاريخ ثم سجّل.', copyEmp: 'نسخ كموظف جديد', copyEmpDone: 'تم نسخ الفرع والقسم والوظيفة وساعات العمل. أكمل البيانات.',
+  sWin: 'فترات التسجيل', sWinNote: 'يسجّل المديرون الأحداث فقط إذا كان تاريخ الحدث داخل فترة مفتوحة. الشهر المغلق (بلقطة) لا يُسجَّل فيه حتى لو كان داخل فترة.', sWinFrom: 'من تاريخ', sWinTo: 'إلى تاريخ', sWinNoteF: 'ملاحظة',
+  sWinAdd: 'فتح الفترة', sWinNone: 'لا توجد فترات مفتوحة. لن يستطيع المديرون التسجيل.', sWinDel: 'إغلاق', openWins: 'فترات التسجيل المفتوحة: ', noneOpenW: 'لا توجد فترة تسجيل مفتوحة. يفتحها مدير النظام من الإعدادات.',
+  hOpenW: 'فترات التسجيل المفتوحة', wClosedW: 'هذا التاريخ خارج فترات التسجيل المفتوحة.', wClosedWAdmin: 'هذا التاريخ خارج فترات التسجيل، لكن يمكنك التسجيل بصفتك مدير النظام.', userCustom: 'صلاحيات مخصصة',
+  stOpenW: 'مفتوح', stClosedW: 'مغلق'
+});
+Object.assign(TX.en, {
+  nPerms: 'User permissions', prTitle: 'User permissions', prUser: 'User', prType: 'Permission type', prAdmin: 'System admin (all permissions)', prCustom: 'Custom permissions',
+  prSave: 'Save permissions', prSaved: 'Permissions and scope saved.', prScope: 'Access scope', prScopeNote: 'The user sees and works only within this scope: a whole branch, a department in a branch, or specific employees.',
+  prAddScope: '+ Add scope', prAllDepts: 'All departments', prAllEmps: 'All employees in selection', prNoScope: 'No scope yet, so the user will see no data.', prCopy: 'Copy permissions and scope from', prPick: 'Pick a user',
+  prEditBtn: 'Permissions & scope', prSummary: 'Permissions', prScopeSum: 'Scope', lv1: 'View', lv2: 'View, create', lv3: 'View, create, edit', lv4: 'View, create, edit, delete',
+  mEvents: 'Events', mReview: 'Review & approval', mEmployees: 'Employees', mSalary: 'Salaries', mLeave: 'Leave balances', mPlans: 'Weekly plans', mReports: 'Reports',
+  prAdminNote: 'The system admin sees all branches and has every permission.', prSelf: 'You cannot change your own permissions.', prDelNote: 'The delete level on events allows permanent deletion.',
+  srch: 'Search by name or code...', pgPrev: 'Previous', pgNext: 'Next', pgOf: 'Page {p} of {n}', navMin: 'Collapse menu', navMax: 'Expand menu',
+  copyEv: 'Copy event', copyEvDone: 'Event details copied to the record form. Review, change the date, then submit.', copyEmp: 'Copy as new employee', copyEmpDone: 'Branch, department, job and hours copied. Complete the details.',
+  sWin: 'Entry windows', sWinNote: 'Managers can record events only when the event date falls in an open window. A closed (snapshot) month stays closed even inside a window.', sWinFrom: 'From', sWinTo: 'To', sWinNoteF: 'Note',
+  sWinAdd: 'Open window', sWinNone: 'No open windows. Managers cannot record.', sWinDel: 'Close', openWins: 'Open entry windows: ', noneOpenW: 'No open entry window. The admin opens one in Settings.',
+  hOpenW: 'Open entry windows', wClosedW: 'This date is outside the open entry windows.', wClosedWAdmin: 'This date is outside the entry windows, but you can record as admin.', userCustom: 'Custom permissions',
+  stOpenW: 'Open', stClosedW: 'Closed'
+});
+
+/* ---------- الصلاحيات بالمستويات ---------- */
+const ACL_MAP = { register_events: ['events', 2], edit_events: ['events', 3], delete_events: ['events', 4], approve_events: ['review', 3], view_review: ['review', 1],
+  view_employees: ['employees', 1], add_employees: ['employees', 2], edit_employees: ['employees', 3], view_salary: ['salary', 1], edit_salary: ['salary', 3],
+  view_leave: ['leave', 1], edit_leave: ['leave', 3], view_schedule: ['plans', 1], create_plans: ['plans', 2], manage_schedules: ['plans', 3], delete_plans: ['plans', 4], view_reports: ['reports', 1] };
+const MODULES = [['events', 'mEvents', [1, 2, 3, 4]], ['review', 'mReview', [1, 3]], ['employees', 'mEmployees', [1, 2, 3]], ['salary', 'mSalary', [1, 3]],
+  ['leave', 'mLeave', [1, 3]], ['plans', 'mPlans', [1, 2, 3, 4]], ['reports', 'mReports', [1]]];
+const lvl = (m) => (isAdmin() ? 4 : Number((S.profile && S.profile.acl && S.profile.acl[m]) || 0));
+const can = (p) => { if (isAdmin()) return true; const x = ACL_MAP[p]; return x ? lvl(x[0]) >= x[1] : false; };
+const canEvents = () => isAdmin() || lvl('events') >= 1 || can('approve_events');
+const canSched = () => can('view_schedule');
+const multiBr = () => S.branches.length > 1;
+const ROUTE_OK = {
+  register: () => can('register_events') || (S.param && S.param !== 'new' && can('edit_events')),
+  events: canEvents, event: canEvents, schedule: canSched, plan: canSched, employees: () => can('view_employees'), employee: () => can('view_employees'),
+  reports: () => can('view_reports'), report: () => can('view_reports'), perms: () => isAdmin()
+};
+
+/* ---------- أيقونات القائمة ---------- */
+const ICONS = {
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>', events: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
+  register: '<path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="3"/>', schedule: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+  employees: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 12 0v1"/><path d="M16 4a4 4 0 0 1 0 8M22 21v-1a5 5 0 0 0-4-5"/>', reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  import: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/>', users: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>', audit: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M6 21v-2a6 6 0 0 1 12 0v2"/>', perms: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>'
+};
+const ico = (k) => icon(ICONS[k] || ICONS.home);
+
+/* ---------- الإطار: أيقونات + قائمة قابلة للطي ---------- */
+function shell(content) {
+  const items = [['home', t('nHome')]];
+  if (can('approve_events')) items.push(['events', t('nReview'), S.pendingCount]);
+  if (can('register_events')) items.push(['register', t('nReg')]);
+  if (!can('approve_events') && canEvents()) items.push(['events', t('nEvents'), S.pendingCount]);
+  if (canSched()) items.push(['schedule', t('nSchedule')]);
+  if (can('view_employees')) items.push(['employees', t('nEmployees')]);
+  if (can('view_reports')) items.push(['reports', t('nReports')]);
+  if (isAdmin()) items.push(['import', t('nImport')], ['users', t('nUsers')], ['perms', t('nPerms')], ['audit', t('nAudit')], ['settings', t('nSettings')]);
+  items.push(['account', t('nAccount')]);
+  const sect = { plan: 'schedule', report: 'reports', event: 'events', employee: 'employees' }[S.route] || S.route;
+  const roleTxt = isAdmin() ? t('admin') : t('userCustom') + ' · ' + S.branches.map(bName).join('، ');
+  const mini = pref('hr_nav', 'full') === 'mini';
+  document.body.classList.toggle('nav-min', mini);
+  return h('div', null,
+    h('header', { class: 'top' },
+      h('div', { class: 'row', style: 'gap:12px;flex-wrap:nowrap;min-width:0' }, h('a', { href: '#home', style: 'display:flex' }, h('img', { src: LOGO, alt: 'NoVoDux Academy', class: 'brand-logo' })),
+        h('div', { style: 'min-width:0' }, h('div', { class: 'brand-name' }, 'NoVoDux Academy'), h('div', { class: 'brand-sub' }, t('app') + ' · ' + S.profile.full_name + ' · ' + roleTxt))),
+      can('view_employees') ? quickSearch() : null,
+      h('div', { class: 'row' }, chromeButtons(), h('button', { class: 'btn2 sm', type: 'button', onClick: async () => { await sb.auth.signOut(); S.session = null; S.profile = null; S.cache = {}; location.hash = ''; render(); } }, t('logout')))),
+    h('div', { class: 'layout' },
+      h('nav', { class: 'side', 'aria-label': 'menu' },
+        h('button', { class: 'nav-toggle', type: 'button', title: mini ? t('navMax') : t('navMin'), 'aria-label': mini ? t('navMax') : t('navMin'), onClick: () => { setPref('hr_nav', mini ? 'full' : 'mini'); render(); } }, ico('menu')),
+        items.map(([r, label, badge]) => h('a', { class: 'nav-btn' + (sect === r ? ' active' : ''), href: '#' + r, title: label, 'aria-current': sect === r ? 'page' : null },
+          h('span', { class: 'nav-ic' }, ico(r)), h('span', { class: 'nav-tx' }, label), badge ? h('span', { class: 'badge' }, badge) : null))),
+      h('main', null, content)));
+}
+
+/* ---------- قوائم بحث للموظفين ---------- */
+function searchable(selEl, ph) {
+  const box = h('input', { type: 'search', class: 'inp srch', placeholder: ph || t('srch'), 'aria-label': ph || t('srch'), autocomplete: 'off' });
+  let all = [], busy = false;
+  const snap = () => { if (!busy) all = [...selEl.options].map((o) => [o.value, o.textContent]); };
+  snap(); new MutationObserver(snap).observe(selEl, { childList: true });
+  box.addEventListener('input', () => {
+    const q2 = box.value.trim().toLowerCase(); const cur = selEl.value;
+    const list = all.filter(([v, l]) => v === '' || !q2 || l.toLowerCase().includes(q2));
+    busy = true; selEl.replaceChildren(...list.map(([v, l]) => h('option', { value: v, selected: v === cur }, l))); busy = false;
+    const real = list.filter(([v]) => v !== '');
+    if (q2 && real.length === 1 && selEl.value !== real[0][0]) { selEl.value = real[0][0]; selEl.dispatchEvent(new Event('change')); }
+  });
+  return h('div', { class: 'srch-wrap' }, box, selEl);
+}
+
+/* ---------- الصفحات (50 سطرًا) ---------- */
+const PAGE = 50;
+function pager(total, page, go2) {
+  const n = Math.max(1, Math.ceil(total / PAGE));
+  if (n <= 1) return null;
+  const btn = (p, label, dis) => h('button', { type: 'button', class: 'pill' + (p === page ? ' on' : ''), disabled: dis, onClick: () => go2(p) }, label);
+  const nums = []; for (let p = 0; p < n; p++) if (p === 0 || p === n - 1 || Math.abs(p - page) <= 2) nums.push(p); else if (nums[nums.length - 1] !== '…') nums.push('…');
+  return h('div', { class: 'pager no-print' }, btn(page - 1, t('pgPrev'), page === 0), nums.map((p) => (p === '…' ? h('span', { class: 'muted' }, '…') : btn(p, String(p + 1), false))), btn(page + 1, t('pgNext'), page >= n - 1),
+    h('span', { class: 'muted' }, t('pgOf', { p: page + 1, n })));
+}
+async function fetchAll(make) {
+  let all = [], from = 0;
+  for (;;) { const part = await q(make().range(from, from + 999)); all = all.concat(part); if (part.length < 1000) break; from += 1000; }
+  return all;
+}
+
+/* ---------- Excel منسّق ---------- */
+function xlsxWrite(sheets, fileName) {
+  const wb = XLSX.utils.book_new();
+  const bd = { style: 'thin', color: { rgb: 'D9C8E0' } }; const border = { top: bd, bottom: bd, left: bd, right: bd };
+  sheets.forEach(({ name, rows, widths, total, colors, plain }) => {
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const nCols = Math.max(...rows.map((r) => r.length), 1);
+    if (widths) ws['!cols'] = widths.map((w) => ({ wch: w }));
+    if (!L()) ws['!views'] = [{ RTL: true }];
+    if (!plain && rows.length) {
+      for (let r = 0; r < rows.length; r++) for (let c = 0; c < nCols; c++) {
+        const ref = XLSX.utils.encode_cell({ r, c }); if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+        const isHead = r === 0, isTot = total && r === rows.length - 1;
+        const s = { font: { name: 'Arial', sz: 11, bold: isHead || isTot, color: { rgb: isHead ? 'FFFFFF' : '1F1029' } }, border,
+          alignment: { horizontal: L() ? 'left' : 'right', vertical: 'center', wrapText: isHead, readingOrder: L() ? 1 : 2 } };
+        if (isHead) s.fill = { fgColor: { rgb: '6A2C70' } };
+        else if (isTot) s.fill = { fgColor: { rgb: 'F0E4F4' } };
+        else if (r % 2 === 0) s.fill = { fgColor: { rgb: 'FAF6FC' } };
+        const kind = colors && colors[c];
+        if (!isHead && kind && typeof ws[ref].v === 'number' && ws[ref].v) s.font.color = { rgb: kind === 'minus' ? 'B3261E' : '14603A' };
+        if (typeof ws[ref].v === 'number') { s.alignment.horizontal = 'center'; ws[ref].z = '#,##0.##'; }
+        ws[ref].s = s;
+      }
+      ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(0, rows.length - (total ? 2 : 1)), c: nCols - 1 } }) };
+      ws['!rows'] = [{ hpt: 30 }];
+    }
+    XLSX.utils.book_append_sheet(wb, ws, String(name).replace(/[\\\/\?\*\[\]:]/g, '-').slice(0, 31));
+  });
+  if (!L()) wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.writeFile(wb, fileName);
+}
+
+/* ---------- صفحة الصلاحيات ---------- */
+async function viewPerms() {
+  const [users, depts, emps] = await Promise.all([q(sb.rpc('admin_users')), q(sb.from('departments').select('*').order('name')), q(sb.from('employees').select('id,code,full_name,primary_branch_id,department_id,status').order('code'))]);
+  const others = users.filter((u) => u.id !== S.profile.id);
+  const uid = S.param || S.cache.permUser || (others[0] && others[0].id);
+  S.cache.permUser = uid;
+  const u = users.find((x) => x.id === uid);
+  const uSel = sel([['', t('prPick')], ...others.map((x) => [x.id, x.full_name + ' (' + x.username + ')'])], uid || '', { 'aria-label': t('prUser'), onChange: (e) => go('perms', e.target.value) });
+  const head = h('div', null, h('h1', null, t('prTitle')), h('div', { class: 'card', style: 'margin-top:12px' }, h('div', { class: 'grid' }, field(t('prUser'), uSel))));
+  if (!u) return h('div', { style: 'display:flex;flex-direction:column;gap:14px' }, head);
+  const scopes = await q(sb.from('user_scopes').select('*').eq('user_id', u.id));
+  const acl = Object.assign({}, u.acl || {});
+  const typeSel = sel([['custom', t('prCustom')], ['admin', t('prAdmin')]], u.role === 'admin' ? 'admin' : 'custom', { 'aria-label': t('prType') });
+  const modBox = h('div', { class: 'perm-list' });
+  const drawMods = () => modBox.replaceChildren(...MODULES.map(([m, k, levels]) => {
+    const on = !!acl[m];
+    const lv = sel(levels.map((x) => [x, t('lv' + x)]), acl[m] || levels[0], { 'aria-label': t(k), disabled: !on, onChange: (e) => { acl[m] = Number(e.target.value); } });
+    const cb = h('input', { type: 'checkbox', checked: on, onChange: (e) => { if (e.target.checked) acl[m] = Number(lv.value) || levels[0]; else delete acl[m]; lv.disabled = !e.target.checked; } });
+    return h('div', { class: 'perm-row' }, h('label', { class: 'check perm-name' }, cb, t(k)), h('div', { class: 'perm-lv' }, lv));
+  }));
+  drawMods();
+  // النطاق
+  let rows = scopes.map((s) => ({ b: String(s.branch_id), d: s.department_id ? String(s.department_id) : '', e: s.employee_id ? String(s.employee_id) : '' }));
+  const scopeBox = h('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+  const drawScopes = () => {
+    scopeBox.replaceChildren(...(rows.length ? [] : [h('div', { class: 'box warn' }, t('prNoScope'))]), ...rows.map((r, i) => {
+      const bS = sel(S.branches.map((b) => [b.id, bName(b)]), r.b, { 'aria-label': t('cBranch') });
+      const dS = sel([['', t('prAllDepts')], ...depts.filter((d) => String(d.branch_id) === r.b).map((d) => [d.id, nm(d)])], r.d, { 'aria-label': t('cDept') });
+      const eS = sel([['', t('prAllEmps')], ...emps.filter((e) => String(e.primary_branch_id) === r.b && (!r.d || String(e.department_id) === r.d)).map((e) => [e.id, e.code + ' - ' + e.full_name])], r.e, { 'aria-label': t('fEmployee') });
+      bS.addEventListener('change', () => { r.b = bS.value; r.d = ''; r.e = ''; drawScopes(); });
+      dS.addEventListener('change', () => { r.d = dS.value; r.e = ''; drawScopes(); });
+      eS.addEventListener('change', () => { r.e = eS.value; });
+      return h('div', { class: 'scope-row' }, h('div', null, bS), h('div', null, dS), h('div', null, searchable(eS)),
+        h('button', { class: 'btnd sm', type: 'button', 'aria-label': t('sDelete'), onClick: () => { rows.splice(i, 1); drawScopes(); } }, '✕'));
+    }));
+  };
+  drawScopes();
+  const custom = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
+    h('div', { class: 'card' }, h('h2', null, t('prSummary')), modBox, h('div', { class: 'muted', style: 'margin-top:8px' }, t('prDelNote'))),
+    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('h2', { style: 'margin:0' }, t('prScope')), h('div', { class: 'muted' }, t('prScopeNote')), scopeBox,
+      h('div', null, h('button', { class: 'btn2 sm', type: 'button', onClick: () => { rows.push({ b: String((S.branches[0] || {}).id || ''), d: '', e: '' }); drawScopes(); } }, t('prAddScope')))));
+  const adminNote = h('div', { class: 'box ok' }, t('prAdminNote'));
+  const syncType = () => { custom.style.display = typeSel.value === 'admin' ? 'none' : ''; adminNote.style.display = typeSel.value === 'admin' ? '' : 'none'; };
+  typeSel.addEventListener('change', syncType); syncType();
+  const srcSel = sel([['', '—'], ...others.filter((x) => x.id !== u.id && x.role !== 'admin').map((x) => [x.id, x.full_name])], '', { 'aria-label': t('prCopy') });
+  const copyFrom = async () => {
+    const src = others.find((x) => x.id === srcSel.value); if (!src) return;
+    Object.keys(acl).forEach((k) => delete acl[k]); Object.assign(acl, src.acl || {}); drawMods();
+    const ss = await q(sb.from('user_scopes').select('*').eq('user_id', src.id));
+    rows = ss.map((s) => ({ b: String(s.branch_id), d: s.department_id ? String(s.department_id) : '', e: s.employee_id ? String(s.employee_id) : '' })); drawScopes();
+  };
+  const save = async (btn) => {
+    btn.disabled = true;
+    try {
+      const isAdm = typeSel.value === 'admin';
+      const clean = {}; MODULES.forEach(([m]) => { if (acl[m]) clean[m] = Number(acl[m]); });
+      await q(sb.from('profiles').update({ role: isAdm ? 'admin' : 'manager', acl: clean, branch_id: isAdm ? null : (rows[0] ? Number(rows[0].b) : u.branch_id) }).eq('id', u.id));
+      await q(sb.from('user_scopes').delete().eq('user_id', u.id));
+      const uniq = new Map(); rows.forEach((r) => { if (r.b) uniq.set([r.b, r.d, r.e].join('|'), { user_id: u.id, branch_id: Number(r.b), department_id: r.d ? Number(r.d) : null, employee_id: r.e ? Number(r.e) : null }); });
+      if (!isAdm && uniq.size) await q(sb.from('user_scopes').insert([...uniq.values()]));
+      toast(t('prSaved')); render();
+    } catch (ex) { fail(ex); btn.disabled = false; }
+  };
+  return h('div', { style: 'display:flex;flex-direction:column;gap:14px;max-width:980px' }, head,
+    h('div', { class: 'card' }, h('div', { class: 'grid' }, field(t('prType'), typeSel), h('div', null, h('span', { class: 'lbl' }, t('prCopy')), h('div', { class: 'row', style: 'flex-wrap:nowrap' }, srcSel, h('button', { class: 'btn2 sm', type: 'button', onClick: copyFrom }, t('copyBtn')))))),
+    adminNote, custom,
+    h('div', null, h('button', { class: 'btn', type: 'button', onClick: (e) => save(e.currentTarget) }, t('prSave'))));
+}
+function permsSummary(u, scopes, depts, emps) {
+  if (u.role === 'admin') return t('prAdminNote');
+  const a = u.acl || {};
+  const parts = MODULES.filter(([m]) => a[m]).map(([m, k]) => t(k) + ': ' + t('lv' + a[m]));
+  return parts.join(' · ') || '—';
+}
+
+/* ---------- فترات التسجيل (إعدادات) ---------- */
+async function windowsCard() {
+  const wins = await q(sb.from('entry_windows').select('*').order('date_from', { ascending: false }));
+  const fI = inp({ type: 'date', 'aria-label': t('sWinFrom') }), tI = inp({ type: 'date', 'aria-label': t('sWinTo') }), nI = inp({ type: 'text', 'aria-label': t('sWinNoteF') });
+  const cur = cycleKey(today()); const b = bounds(cur); fI.value = b.s; tI.value = b.e;
+  const run = async (p) => { try { await q(p); toast(t('saved')); render(); } catch (ex) { fail(ex); } };
+  return h('div', { class: 'card' }, h('h2', null, t('sWin')), h('div', { class: 'muted', style: 'margin-bottom:10px' }, t('sWinNote')),
+    wins.length ? h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, h('th', null, t('sWinFrom')), h('th', null, t('sWinTo')), h('th', null, t('sWinNoteF')), h('th', null, t('cStatus')), h('th', null, ''))),
+      h('tbody', null, wins.map((w) => { const on = today() >= w.date_from && today() <= w.date_to;
+        return h('tr', null, h('td', null, fmtDate(w.date_from)), h('td', null, fmtDate(w.date_to)), h('td', null, w.note || '—'), h('td', null, on ? chip(t('stOpenW'), 'on') : chip(fmtDate(w.date_from) > fmtDate(today()) ? t('stOpenW') : t('stClosedW'), 'off')),
+          h('td', null, h('button', { class: 'btnd sm', type: 'button', onClick: () => { if (confirm(t('confirmDel'))) run(sb.from('entry_windows').delete().eq('id', w.id)); } }, t('sWinDel')))); })))) : h('div', { class: 'box warn' }, t('sWinNone')),
+    h('div', { class: 'row', style: 'margin-top:12px;align-items:end' }, h('div', { style: 'flex:0 1 180px' }, field(t('sWinFrom'), fI)), h('div', { style: 'flex:0 1 180px' }, field(t('sWinTo'), tI)), h('div', { style: 'flex:1 1 200px' }, field(t('sWinNoteF'), nI)),
+      h('button', { class: 'btn', type: 'button', onClick: () => { if (!fI.value || !tI.value || tI.value < fI.value) { toast(t('wDates'), 'err'); return; } run(sb.from('entry_windows').insert({ date_from: fI.value, date_to: tI.value, note: nn(nI.value.trim()) })); } }, t('sWinAdd'))));
+}
+async function loadWindows() { try { S.windows = await q(sb.from('entry_windows').select('*').order('date_from')); } catch (e) { S.windows = S.windows || []; } return S.windows; }
+const dateOpen = (d) => (S.windows || []).some((w) => d >= w.date_from && d <= w.date_to) && !((S.cal && S.cal.periods) || []).some((p) => String(p.month).slice(0, 7) === cycleKey(d) && !p.is_open && p.closed_at);
 
 /* ====================== التشغيل ====================== */
 (async () => {
